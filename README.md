@@ -1,2 +1,132 @@
 # DangUBI_Report
-UBI 프로젝트 Data-Pipeline Daily 리포트
+
+데이터 파이프라인 일일 리포트. 매일 KST 09:00에 전날(KST 00:00~24:00) 파이프라인 결과를 모아 Slack `data-pipeline` 채널에 보낸다.
+
+```
+K8s CronJob (dangubi, KST 09:00)
+  ├─ PostgreSQL   daily-pipeline 실행 기록, 적재·검사·점수 결과        (읽기 / report 스키마만 쓰기)
+  ├─ CloudWatch   IoT·Lambda·Firehose·SQS 하루 합계                    (GetMetricData)
+  ├─ S3 · Swift   그날 원본 파일 수                                    (목록 조회)
+  ├─ Prometheus   PostgreSQL 볼륨 사용률 (모니터링 VM)
+  └─ Slack        채널 메시지 한 개 = 요약 3줄 + HTML 파일 첨부         (봇 토큰)
+```
+
+문장은 정해진 규칙으로 숫자에서 만든다. LLM은 쓰지 않는다.
+
+## 리포트 항목
+
+| 항목 | 출처 | 기준 |
+| --- | --- | --- |
+| 1. 구간별 처리량 | CloudWatch, S3·Swift 목록, PostgreSQL | 레코드: IoT 수신 → Lambda 호출 → Firehose 수신 → Firehose→S3 → DB. 파일: S3 → SQS → Swift |
+| 전송 vs 적재 | 위와 같음 | Firehose 수신 레코드 대비 DB(그날 수집 시각의 microtrip + 그날 받은 trip 요약) |
+| 2. 데이터가 들어온 차량 | `trip` | 그날 microtrip 수집 구간이 걸친 trip과 그 차량 수 |
+| 3. CronJob 실행 시간 | `batch_step_execution` | 그 날짜(`targetDate`) dailyJob의 단계별 시간, 최근 7일 |
+| 4. microtrip 유실 | `trip_microtrip_check`, `report.microtrip_gap_snapshot` | 그 날짜 dailyJob 검사에서 `gap_count > 0`인 trip(Grafana microtrip 알람과 같은 범위), 전날 유실 trip의 지금 상태 |
+| 5. 점수 계산 | `trip_score_metric`, `vehicle_score_report` | 점수 계산 trip, 리포트 나간 차량, 점수 대기 trip |
+| 6. DB 디스크 | Prometheus `kubelet_volume_stats_*` | 데이터·WAL 볼륨 사용률(복제본 중 최대), 전날 대비, 최근 7일 |
+
+- 하루는 KST 기준이다. DB 업무 테이블은 UTC, `batch_*` 테이블은 KST로 저장돼 있어 코드에서 맞춘다(`dates.py`).
+- 한 곳의 조회가 실패해도 그 항목에 "조회 실패"를 적고 나머지는 보낸다.
+- daily-pipeline이 실패했거나 9시에 아직 실행 중이면 상단에 표시하고, 나온 숫자까지만 보낸다.
+
+### 전날 유실의 해결 여부
+
+`trip_microtrip_check`는 trip마다 한 행이고 재검사 때 덮어쓴다. 그래서 리포트를 보낼 때 그날 유실 trip 목록을 `report.microtrip_gap_snapshot`에 남기고, 다음 날 그 trip들의 지금 상태(`gap_count = 0`이면 해결)를 본다.
+
+```
+12-15 09:00  12-14 리포트: 유실 11건 → 목록 저장
+12-16 03:00  daily-pipeline이 늦게 온 microtrip을 적재하고 재검사 (MISMATCHED → VERIFIED)
+12-16 09:00  12-15 리포트: "12/14 유실 11건 → 해결 9건 · 남음 2건"
+```
+
+첫 실행일에는 비교할 기록이 없어 이 줄을 빼고 보낸다.
+
+## report 스키마
+
+리포트가 쓰는 곳은 `report` 스키마뿐이다. 실행할 때 `CREATE ... IF NOT EXISTS`로 만든다(`store.py`). 90일 지난 행은 지운다.
+
+| 테이블 | 용도 |
+| --- | --- |
+| `report.daily_report_run` | 날짜별 발송 기록. 같은 날짜를 두 번 보내지 않는다 |
+| `report.microtrip_gap_snapshot` | 리포트를 보낼 때의 유실 trip 목록 |
+
+## 실행
+
+```sh
+python -m dangubi_report                       # 어제(KST) 리포트. 이미 보냈으면 건너뜀
+python -m dangubi_report --date 2026-12-14     # 날짜 지정
+python -m dangubi_report --date 2026-12-14 --force   # 이미 보낸 날짜도 다시 보냄(기록 덮어씀)
+python -m dangubi_report --dry-run ./out       # Slack·report 스키마에 쓰지 않고 파일로 저장
+```
+
+K8s에서 수동 실행:
+
+```sh
+kubectl -n dangubi create job --from=cronjob/daily-report daily-report-manual-$(date +%s)
+```
+
+종료 코드는 Slack 전송이나 기록 저장에 실패하면 1이다(Job 실패 → `KubeJobFailed`). 일부 항목 조회 실패는 리포트에 적고 0으로 끝낸다.
+
+## 설정
+
+| 환경 변수 | 출처 | 필수 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `REPORT_DB_DSN` | ConfigMap | O | | 계정 정보 없는 libpq 주소. 예: `host=dangubi-postgresql-rw.dangubi-data.svc.cluster.local port=5432 dbname=ubi` |
+| `REPORT_DB_USER`, `REPORT_DB_PASSWORD` | Secret | O | | 리포트 전용 DB 계정 |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Secret | O | | 리포트 전용 IAM 사용자 |
+| `AWS_REGION` | ConfigMap | | `ap-northeast-2` | |
+| `S3_SOURCE_BUCKET` | ConfigMap | O | | Firehose 원본 버킷 |
+| `IOT_RULE_NAME` | ConfigMap | | `ubi_simulator` | |
+| `LAMBDA_FUNCTION_NAME` | ConfigMap | | `ubi-dev-preprocess` | |
+| `FIREHOSE_STREAM_NAME` | ConfigMap | | `ubi-dev-processed-firehose` | |
+| `SQS_QUEUE_NAME` | ConfigMap | | `ubi-dev-ingestion` | |
+| `SWIFT_ENDPOINT`, `SWIFT_CONTAINER`, `SWIFT_ACCESS_KEY`, `SWIFT_SECRET_KEY` | Secret | O | | Swift S3 호환 API(읽기) |
+| `SWIFT_REGION` | ConfigMap | | `us-east-1` | |
+| `PROMETHEUS_URL` | ConfigMap | | `http://172.16.20.20:9090` | 모니터링 VM Prometheus |
+| `DB_NAMESPACE`, `DB_PVC_REGEX` | ConfigMap | | `dangubi-data`, `dangubi-postgresql-.*` | 디스크 사용률을 볼 PVC. 이름이 `-wal`로 끝나면 WAL |
+| `SLACK_BOT_TOKEN` | Secret | O | | `xoxb-…`. 권한 `chat:write`, `files:write` |
+| `SLACK_CHANNEL_ID` | ConfigMap | O | | `data-pipeline` 채널 ID(`C…`). 봇을 채널에 초대해야 한다 |
+
+## 필요한 권한
+
+**PostgreSQL** (리포트 전용 계정, 예: `ubi_report`)
+
+```sql
+GRANT CONNECT ON DATABASE ubi TO ubi_report;
+GRANT USAGE ON SCHEMA public TO ubi_report;
+GRANT SELECT ON trip, trip_microtrip, trip_microtrip_check, trip_score_metric, vehicle_score_report,
+  batch_job_instance, batch_job_execution, batch_job_execution_params, batch_step_execution TO ubi_report;
+CREATE SCHEMA IF NOT EXISTS report AUTHORIZATION ubi_report;
+```
+
+**AWS IAM** (리포트 전용 사용자)
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "cloudwatch:GetMetricData", "Resource": "*" },
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::<원본 버킷>",
+      "Condition": { "StringLike": { "s3:prefix": "firehose/processed/*" } } }
+  ]
+}
+```
+
+**Slack**: 봇 토큰 권한 `chat:write`, `files:write`. 봇을 `data-pipeline` 채널에 초대한다. 웹훅은 파일 업로드를 못 해서 쓰지 않는다.
+
+**네트워크**: Pod에서 모니터링 VM Prometheus(`172.16.20.20:9090`), AWS·Slack API(HTTPS)로 나갈 수 있어야 한다.
+
+## 개발
+
+```sh
+pip install -r requirements-dev.txt
+pytest
+ruff check src tests
+docker build -t dangubi-report .
+```
+
+`tests/sample.py`는 예시 리포트다. HTML 모양을 볼 때 쓴다.
+
+```sh
+PYTHONPATH=src:tests python -c "import sample; from dangubi_report import html; open('preview.html','w').write(html.render(sample.report()))"
+```

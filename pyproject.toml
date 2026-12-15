@@ -1,0 +1,23 @@
+[project]
+name = "dangubi-report"
+version = "0.1.0"
+description = "DangUBI 데이터 파이프라인 일일 리포트"
+requires-python = ">=3.13"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dangubi_report = ["templates/*.j2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
