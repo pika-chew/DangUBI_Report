@@ -36,7 +36,7 @@
 //
 // Slack 알림 (빌드가 끝났을 때 결과만 한 번 보낸다)
 //  - main : 모든 결과 — 성공, GitOps 반영 보류(UNSTABLE), GitOps 갱신 실패, 실패, 중단
-//  - PR   : 실패, 정상화(fixed)
+//  - PR   : 성공(직전 실패가 해결됐으면 표시), 실패
 
 pipeline {
     agent any
@@ -253,6 +253,10 @@ pipeline {
                         ? "GitOps에 `${env.IMAGE_TAG}` · `${shortDigest(env.IMAGE_DIGEST)}` 반영 (Argo CD 동기화 후 다음 리포트 실행부터 적용)"
                         : "GitOps가 이미 같은 digest를 가리킴 (변경 없음)"
                     notifyMain('good', "✅ *main 성공* · ${result}")
+                } else if (env.CHANGE_ID) {
+                    // PR은 성공할 때마다 알린다. 직전 빌드가 실패였으면 해결됐다고 덧붙인다
+                    def fixed = currentBuild.previousBuild?.result in ['FAILURE', 'UNSTABLE'] ? ' (이전 실패 해결)' : ''
+                    slackSend(channel: env.SLACK_CHANNEL, color: 'good', message: "✅ *${APP_NAME}* ${prLine()} 검사 통과${fixed} · ${buildLink()}")
                 }
             }
         }
@@ -280,14 +284,6 @@ pipeline {
             script {
                 if (env.BRANCH_NAME == 'main') {
                     notifyMain('#999999', "⚪ *main 중단* · GitOps는 바뀌지 않았을 수 있음 · ${buildLink('console', 'Console Output')}")
-                }
-            }
-        }
-        // ── PR: 실패하던 검사가 다시 통과 ──
-        fixed {
-            script {
-                if (env.CHANGE_ID) {
-                    slackSend(channel: env.SLACK_CHANNEL, color: 'good', message: "✅ *${APP_NAME}* ${prLine()} 검사 통과 (이전 실패 해결) · ${buildLink()}")
                 }
             }
         }
