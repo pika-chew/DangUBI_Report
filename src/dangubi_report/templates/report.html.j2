@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>데이터 파이프라인 일일 리포트 {{ day_label }}</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#17202f;--mute:#5d6778;--line:#e3e7ef;--accent:#2f5bd3;--ok:#1d8a5a;--bad:#c73a2e;--warn:#b7791f;--bar:#c9d6f7}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 18px 48px}
+header{background:var(--ink);color:#fff;padding:28px 0 24px}
+header h1{margin:0;font-size:28px;line-height:1.2}
+header p{margin:8px 0 0;color:#c7cfdd}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{background:#2a3548;border-radius:99px;padding:4px 12px;font-size:14px}
+.chip.c-bad{background:var(--bad)}.chip.c-warn{background:var(--warn)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-top:18px}
+h2{margin:0 0 12px;font-size:19px}
+h3{margin:18px 0 8px;font-size:15px;color:var(--mute)}
+ul.summary{margin:0;padding-left:20px}ul.summary li{margin:4px 0}
+.err{color:var(--bad);margin:6px 0}
+.flow{display:grid;gap:8px}
+.flow .row{display:grid;grid-template-columns:150px minmax(0,1fr) 120px;align-items:center;gap:10px}
+.flow .track{background:#eef1f7;border-radius:6px;height:20px;overflow:hidden}
+.flow .fill{background:var(--bar);height:100%}
+.flow .n{text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--mute);font-size:13px;margin-top:10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+.tile span{color:var(--mute);font-size:13px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line);padding:7px 8px;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:7px 8px;font-variant-numeric:tabular-nums}
+td.r,th.r{text-align:right}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.mini{display:inline-block;background:var(--bar);height:10px;border-radius:3px;vertical-align:middle;margin-right:6px}
+footer{color:var(--mute);font-size:13px;margin-top:24px}
+@media(max-width:640px){.flow .row{grid-template-columns:110px minmax(0,1fr) 90px}header h1{font-size:23px}}
+</style>
+</head>
+<body>
+<header><div class="wrap" style="padding-top:0;padding-bottom:0">
+  <h1>데이터 파이프라인 일일 리포트 · {{ day_label }}</h1>
+  <p>KST {{ day }} 00:00~24:00 기준 · {{ generated }} 생성</p>
+  <div class="chips">
+    <span class="chip {{ 'c-bad' if pipeline_bad else '' }}">{{ pipeline_line }}</span>
+    {% if m.checked is not none %}<span class="chip {{ 'c-warn' if m.gap_count else '' }}">microtrip 유실 {{ m.gap_count }}건 ({{ pct(m.gap_pct) }})</span>{% endif %}
+    {% if d.data_pct is not none %}<span class="chip {{ 'c-warn' if d.data_pct >= disk_warn else '' }}">DB 디스크 {{ '%.0f' % d.data_pct }}%</span>{% endif %}
+  </div>
+</div></header>
+
+<div class="wrap">
+<section>
+  <h2>요약</h2>
+  <ul class="summary">{% for s in sentences %}<li>{{ s }}</li>{% else %}<li>요약할 값이 없습니다.</li>{% endfor %}</ul>
+</section>
+
+<section>
+  <h2>1. 구간별 처리량</h2>
+  <h3>레코드 (microtrip + trip 요약)</h3>
+  <div class="flow">
+  {% for name, value in record_flow %}
+    <div class="row"><span>{{ name }}</span><div class="track"><div class="fill" style="width:{{ bar(value, record_max) }}%"></div></div><span class="n">{{ num(value) }}</span></div>
+  {% endfor %}
+  </div>
+  {% if record_gap %}<p><b>전송 vs 적재</b>: Firehose {{ num(t.firehose_incoming) }} → DB {{ num(t.db_records) }} ({{ signed(record_gap[0], 0) }}건, {{ signed(record_gap[1]) }}%)</p>{% endif %}
+  <h3>파일</h3>
+  <div class="flow">
+  {% for name, value in file_flow %}
+    <div class="row"><span>{{ name }}</span><div class="track"><div class="fill" style="width:{{ bar(value, file_max) }}%"></div></div><span class="n">{{ num(value) }}</span></div>
+  {% endfor %}
+  </div>
+  {% for e in t.errors %}<p class="err">조회 실패: {{ e }}</p>{% endfor %}
+  <p class="note">CloudWatch는 KST 하루 합계, DB는 그날 수집 시각의 microtrip 행({{ num(t.db_microtrips) }})과 그날 받은 trip 요약({{ num(t.db_trip_summaries) }})의 합이다. 중복으로 다시 들어온 레코드는 DB에서 한 번만 센다.</p>
+</section>
+
+<section>
+  <h2>2. 데이터가 들어온 차량 · 5. 점수 계산</h2>
+  <div class="tiles">
+    <div class="tile"><b>{{ num(v.vehicles) }}대</b><span>데이터가 들어온 차량</span></div>
+    <div class="tile"><b>{{ num(v.trips) }}건</b><span>그날 데이터가 있는 trip</span></div>
+    <div class="tile"><b>{{ num(s.scored_trips) }}건</b><span>점수 계산한 trip</span></div>
+    <div class="tile"><b>{{ num(s.reported_vehicles) }}대</b><span>점수 리포트가 나간 차량</span></div>
+    <div class="tile"><b>{{ num(s.waiting_trips) }}건</b><span>점수 대기 trip (대부분 24시간 대기)</span></div>
+  </div>
+  {% if v.error %}<p class="err">차량 조회 실패: {{ v.error }}</p>{% endif %}
+  {% if s.error %}<p class="err">점수 조회: {{ s.error }}</p>{% endif %}
+</section>
+
+<section>
+  <h2>3. CronJob 단계별 실행 시간</h2>
+  {% if p.error %}<p class="err">조회 실패: {{ p.error }}</p>{% endif %}
+  <div class="scroll"><table>
+    <thead><tr><th>날짜</th>{% for name in step_names %}<th class="r">{{ name }}</th>{% endfor %}<th class="r">합계</th></tr></thead>
+    <tbody>
+    {% for day_, row in history %}
+      <tr><td>{{ day_ }}</td>{% for name in step_names %}<td class="r">{{ duration(row[name]) }}</td>{% endfor %}<td class="r"><span class="mini" style="width:{{ bar(row_total(row), history_max) * 0.6 }}px"></span>{{ duration(row_total(row)) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if p.steps %}<p class="note">{{ day_short }} 단계 상태: {% for x in p.steps %}{{ x.name }} {{ status_text(x.status) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</section>
+
+<section>
+  <h2>4. microtrip 유실</h2>
+  {% if m.error %}<p class="err">{{ m.error }}</p>{% endif %}
+  {% if m.checked is not none %}
+  <p>{{ day_short }} 검사 {{ num(m.checked) }}건 중 유실 <b>{{ m.gap_count }}건</b> ({{ pct(m.gap_pct) }}){% if m.gap_count %} · 최대 공백 {{ '%.0f' % m.max_gap_s }}초{% endif %} · 판정 불가(UNVERIFIABLE) {{ num(m.unverifiable) }}건</p>
+  {% if m.gap_trips %}
+  <div class="scroll"><table>
+    <thead><tr><th>trip id</th><th>차량</th><th class="r">tid</th><th class="r">빈 구간</th><th class="r">최대 공백</th><th>상태</th></tr></thead>
+    <tbody>{% for x in m.gap_trips %}<tr><td>{{ x.trip_id }}</td><td>{{ x.vehicle_id }}</td><td class="r">{{ x.tid }}</td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '%.0f' % (x.max_gap_ms / 1000) }}초</td><td>{{ x.status }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  {% endif %}
+
+  <h3>전날 유실의 해결 여부</h3>
+  {% if m.previous is none %}
+  <p class="note">전날 리포트 기록이 없어 비교하지 않는다.</p>
+  {% elif not m.previous %}
+  <p>{{ prev_short }}에는 유실 trip이 없었다.</p>
+  {% else %}
+  <p>{{ prev_short }} 유실 {{ m.previous|length }}건 → 해결 <b class="ok">{{ solved }}건</b> · 남음 <b class="{{ 'bad' if m.previous|length - solved else '' }}">{{ m.previous|length - solved }}건</b></p>
+  <div class="scroll"><table>
+    <thead><tr><th>trip id</th><th>차량</th><th class="r">그때 빈 구간</th><th class="r">지금 빈 구간</th><th>지금 상태</th><th>결과</th></tr></thead>
+    <tbody>{% for x in m.previous %}<tr><td>{{ x.trip_id }}</td><td>{{ x.vehicle_id }}</td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '-' if x.now_gap_count is none else x.now_gap_count }}</td><td>{{ x.now_status or '-' }}</td><td class="{{ 'ok' if x.resolved else 'bad' }}">{{ '해결' if x.resolved else '남음' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  <p class="note">trip보다 microtrip이 늦게 도착하면 유실로 잡혔다가 다음 날 재검사에서 해결된다(MISMATCHED → VERIFIED).</p>
+</section>
+
+<section>
+  <h2>6. DB 디스크</h2>
+  {% if d.error %}<p class="err">조회 실패: {{ d.error }}</p>{% else %}
+  <p>데이터 볼륨 <b class="{{ 'warn' if d.data_pct is not none and d.data_pct >= disk_warn else '' }}">{{ pct(d.data_pct, 0) }}</b>{% if disk_change is not none %} (전날 {{ signed(disk_change, 0) }}%p){% endif %} · WAL {{ pct(d.wal_pct, 0) }}</p>
+  {% if d.history %}
+  <div class="flow">
+  {% for day_, value in d.history %}
+    <div class="row"><span>{{ day_ }}</span><div class="track"><div class="fill" style="width:{{ '%.1f' % value }}%;{{ 'background:#f2c58b' if value >= disk_warn else '' }}"></div></div><span class="n">{{ '%.1f' % value }}%</span></div>
+  {% endfor %}
+  </div>
+  <p class="note">매일 리포트 시각의 값. 복제본 중 가장 많이 찬 볼륨 기준. {{ '%.0f' % disk_warn }}%를 넘으면 주황색, 85%를 넘으면 PVC 알람이 울린다.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<footer>DangUBI_Report · 같은 날짜를 다시 만들려면 README의 수동 실행을 참고한다.</footer>
+</div>
+</body>
+</html>

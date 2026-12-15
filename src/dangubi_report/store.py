@@ -1,0 +1,74 @@
+"""report 스키마. 리포트가 쓰는 곳은 여기뿐이다.
+
+- daily_report_run: 날짜별 발송 기록. 같은 날짜를 두 번 보내지 않게 한다.
+- microtrip_gap_snapshot: 리포트를 보낼 때의 유실 trip 목록. trip_microtrip_check는 재검사 때 행을 덮어써서
+  "어제는 유실이었다"는 사실이 남지 않으므로, 다음 날 해결 여부를 보려면 여기에 남겨야 한다.
+"""
+
+from datetime import date, datetime
+
+import psycopg
+
+from .model import GapTrip
+
+RETENTION_DAYS = 90
+
+DDL = """
+CREATE SCHEMA IF NOT EXISTS report;
+
+CREATE TABLE IF NOT EXISTS report.daily_report_run (
+    report_date  DATE         PRIMARY KEY,
+    sent_at      TIMESTAMPTZ  NOT NULL,
+    slack_ts     TEXT         NULL
+);
+
+CREATE TABLE IF NOT EXISTS report.microtrip_gap_snapshot (
+    report_date  DATE         NOT NULL,
+    trip_id      BIGINT       NOT NULL,
+    status       VARCHAR(16)  NOT NULL,
+    gap_count    INT          NOT NULL,
+    max_gap_ms   BIGINT       NOT NULL,
+    PRIMARY KEY (report_date, trip_id)
+);
+"""
+
+
+def ensure_schema(conn: psycopg.Connection) -> None:
+    conn.execute(DDL)
+
+
+def already_sent(conn: psycopg.Connection, day: date) -> bool:
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM report.daily_report_run WHERE report_date = %s)", (day,)
+    ).fetchone()[0]
+
+
+def record(
+    conn: psycopg.Connection, day: date, sent_at: datetime, slack_ts: str | None, gap_trips: list[GapTrip] | None
+) -> None:
+    """발송 기록과 유실 trip 목록을 한 트랜잭션으로 남긴다. 같은 날짜를 다시 보내면 덮어쓴다.
+
+    gap_trips가 None이면(검사 결과를 못 읽음) 목록은 건드리지 않는다.
+    """
+    with conn.transaction():
+        conn.execute(
+            """
+            INSERT INTO report.daily_report_run (report_date, sent_at, slack_ts) VALUES (%s, %s, %s)
+            ON CONFLICT (report_date) DO UPDATE SET sent_at = EXCLUDED.sent_at, slack_ts = EXCLUDED.slack_ts
+            """,
+            (day, sent_at, slack_ts),
+        )
+        if gap_trips is not None:
+            conn.execute("DELETE FROM report.microtrip_gap_snapshot WHERE report_date = %s", (day,))
+            with conn.cursor() as cur:
+                cur.executemany(
+                    """
+                    INSERT INTO report.microtrip_gap_snapshot (report_date, trip_id, status, gap_count, max_gap_ms)
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    [(day, t.trip_id, t.status, t.gap_count, t.max_gap_ms) for t in gap_trips],
+                )
+        conn.execute(
+            "DELETE FROM report.microtrip_gap_snapshot WHERE report_date < %s - %s::int", (day, RETENTION_DAYS)
+        )
+        conn.execute("DELETE FROM report.daily_report_run WHERE report_date < %s - %s::int", (day, RETENTION_DAYS))
