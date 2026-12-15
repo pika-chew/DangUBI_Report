@@ -13,9 +13,9 @@ from .model import GapTrip
 
 RETENTION_DAYS = 90
 
+# report 스키마는 관리자가 README "필요한 권한"의 SQL(CREATE SCHEMA ... AUTHORIZATION ubi_report)로 만든다.
+# 여기서 CREATE SCHEMA IF NOT EXISTS를 쓰면 스키마가 이미 있어도 DB의 CREATE 권한을 먼저 검사해 실패한다.
 DDL = """
-CREATE SCHEMA IF NOT EXISTS report;
-
 CREATE TABLE IF NOT EXISTS report.daily_report_run (
     report_date  DATE         PRIMARY KEY,
     sent_at      TIMESTAMPTZ  NOT NULL,
