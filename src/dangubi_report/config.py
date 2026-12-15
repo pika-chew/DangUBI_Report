@@ -42,7 +42,7 @@ class Config:
     db_namespace: str
     db_pvc_regex: str
 
-    # Slack 봇(파일 업로드·스레드가 필요해 웹훅이 아니라 봇 토큰을 쓴다)
+    # Slack 봇(파일 업로드가 필요해 웹훅이 아니라 봇 토큰을 쓴다)
     slack_bot_token: str
     slack_channel_id: str
 

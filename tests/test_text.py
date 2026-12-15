@@ -20,29 +20,19 @@ def test_day_window_in_utc():
     assert utc_naive(end) == datetime(2026, 12, 14, 15, 0)
 
 
-def test_channel_message():
-    msg = text.channel_message(report())
-    assert msg.splitlines()[0] == "📊 *데이터 파이프라인 일일 리포트* · 12/14(월)"
-    assert "daily-pipeline ✅ 성공 · 03:00–03:11 (11분)" in msg
-    assert "microtrip 유실 2건 (0.02%)" in msg
-    assert "DB 디스크 78%" in msg and "⚠️" not in msg
+def test_message():
+    assert text.message(report()).splitlines() == [
+        "*12/14(월) 데이터 파이프라인 리포트입니다.*",
+        "- CronJob : ✅ 성공 (03:00–03:11, 11분)",
+        "- 유실 : ❗ 있음 (trip 2건, 0.02% · 최대 공백 8초)",
+        "",
+        "자세한 내용은 아래 HTML을 확인해 주세요.",
+    ]
 
 
-def test_thread_message_sections():
-    msg = text.thread_message(report())
-    for heading in [
-        "*요약*",
-        "*1. 구간별 처리량*",
-        "*2. 데이터가 들어온 차량* : 1,000대 (trip 12,370건)",
-        "*3. CronJob 실행 시간*",
-        "*4. microtrip 유실*",
-        "*5. 점수 계산*",
-        "*6. DB 디스크*",
-    ]:
-        assert heading in msg
-    assert "Firehose 9,812,301 → DB 9,811,950 (-351건, -0.004%)" in msg
-    assert "12/13 유실 2건 → 해결 1건 · 남음 1건" in msg
-    assert "ingest 7:15" in msg
+def test_message_without_loss():
+    r = report(microtrip=Microtrip(checked=100, gap_trips=[]))
+    assert text.message(r).splitlines()[2] == "- 유실 : ✅ 없음 (trip 100건 검사)"
 
 
 def test_summary_sentences():
@@ -57,8 +47,7 @@ def test_failed_pipeline_and_disk_warning():
         pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
         disk=Disk(data_pct=83.0, data_pct_prev=82.0, wal_pct=30.0),
     )
-    assert "daily-pipeline ❌ 실패 (ingest 단계)" in text.channel_message(r)
-    assert "⚠️ DB 디스크 83%" in text.channel_message(r)
+    assert "- CronJob : ❌ 실패 (ingest 단계)" in text.message(r)
     sentences = text.summary_sentences(r)
     assert sentences[0].startswith("daily-pipeline이 ingest 단계에서 멈췄습니다")
     assert sentences[-1].startswith("⚠️ DB 데이터 볼륨은 83%")
@@ -66,16 +55,14 @@ def test_failed_pipeline_and_disk_warning():
 
 def test_first_day_has_no_previous_comparison():
     r = report(microtrip=Microtrip(checked=100, gap_trips=[]))
-    msg = text.thread_message(r)
-    assert "전날 리포트 기록이 없어 비교하지 않습니다" in msg
+    assert "- 유실 : ✅ 없음 (trip 100건 검사)" in text.message(r)
     assert "microtrip 검사 100건에서 유실이 없습니다." in text.summary_sentences(r)
 
 
 def test_errors_are_shown_not_raised():
     r = report(microtrip=Microtrip(error="microtrip 검사가 완료되지 않았습니다"), disk=Disk(error="ConnectTimeout"))
-    msg = text.thread_message(r)
-    assert "⚠️ 조회 실패: microtrip 검사가 완료되지 않았습니다" in msg
-    assert "⚠️ 조회 실패: ConnectTimeout" in msg
+    assert "- 유실 : ⚠️ 확인 못 함 (microtrip 검사가 완료되지 않았습니다)" in text.message(r)
+    assert "ConnectTimeout" in html.render(r)
 
 
 def test_html_renders_and_escapes():

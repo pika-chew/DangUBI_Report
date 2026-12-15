@@ -80,25 +80,28 @@ class _Session:
         return _Response({"ok": True})
 
 
-def test_slack_thread_and_upload(monkeypatch):
+def test_slack_upload_with_message(monkeypatch):
     session = _Session()
     uploads = []
     monkeypatch.setattr(
         "dangubi_report.slack.requests.post", lambda url, files, timeout: uploads.append((url, files)) or _Response({})
     )
     slack = Slack("xoxb-test", "C123", session)
-    ts = slack.post("parent")
-    slack.post("body", thread_ts=ts)
-    slack.upload("r.html", b"<html>", ts, "r.html")
+    assert slack.upload("r.html", b"<html>", "r.html", comment="요약") == "F1"
 
     assert session.headers["Authorization"] == "Bearer xoxb-test"
-    assert session.calls[1] == (
-        "chat.postMessage",
-        {"channel": "C123", "text": "body", "unfurl_links": False, "unfurl_media": False, "thread_ts": "1765.0001"},
-    )
-    assert session.calls[2] == ("files.getUploadURLExternal", {"filename": "r.html", "length": "6"})
+    assert session.calls[0] == ("files.getUploadURLExternal", {"filename": "r.html", "length": "6"})
     assert uploads[0][0] == "https://files.example/upload"
-    assert session.calls[3] == (
+    assert session.calls[1] == (
         "files.completeUploadExternal",
-        {"files": [{"id": "F1", "title": "r.html"}], "channel_id": "C123", "thread_ts": "1765.0001"},
+        {"files": [{"id": "F1", "title": "r.html"}], "channel_id": "C123", "initial_comment": "요약"},
+    )
+
+
+def test_slack_post_fallback():
+    session = _Session()
+    assert Slack("xoxb-test", "C123", session).post("글") == "1765.0001"
+    assert session.calls[0] == (
+        "chat.postMessage",
+        {"channel": "C123", "text": "글", "unfurl_links": False, "unfurl_media": False},
     )

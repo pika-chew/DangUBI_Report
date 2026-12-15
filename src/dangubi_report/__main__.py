@@ -55,33 +55,30 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = collect(cfg, conn, day, now)
-        channel_text = text.channel_message(report)
-        thread_text = text.thread_message(report)
+        message = text.message(report)
         page = html.render(report)
+        name = html.filename(report)
 
         if args.dry_run is not None:
             args.dry_run.mkdir(parents=True, exist_ok=True)
-            (args.dry_run / "channel.txt").write_text(channel_text, encoding="utf-8")
-            (args.dry_run / "thread.txt").write_text(thread_text, encoding="utf-8")
-            (args.dry_run / html.filename(report)).write_text(page, encoding="utf-8")
+            (args.dry_run / "message.txt").write_text(message, encoding="utf-8")
+            (args.dry_run / name).write_text(page, encoding="utf-8")
             log.info("dry-run 결과를 %s에 썼습니다", args.dry_run)
             return 0
 
         slack = Slack(cfg.slack_bot_token, cfg.slack_channel_id)
-        ts = slack.post(channel_text)
-        slack.post(thread_text, thread_ts=ts)
         try:
-            slack.upload(html.filename(report), page.encode("utf-8"), ts, title=html.filename(report))
-        except Exception:  # noqa: BLE001 - 본문은 이미 갔으므로 HTML만 빠졌다고 알린다
+            ref = slack.upload(name, page.encode("utf-8"), title=name, comment=message)
+        except Exception:  # noqa: BLE001 - 파일이 안 올라가도 요약 글은 보낸다
             log.exception("HTML 업로드 실패")
-            slack.post("⚠️ HTML 첨부를 올리지 못했습니다. 본문 숫자는 위와 같습니다.", thread_ts=ts)
+            ref = slack.post(message + "\n_⚠️ HTML 첨부를 올리지 못했습니다._")
 
         if conn is None:
             log.error("DB에 연결하지 못해 발송 기록과 유실 trip 목록을 남기지 못했습니다")
             return 1
         gap_trips = None if report.microtrip.checked is None else report.microtrip.gap_trips
-        store.record(conn, day, now, ts, gap_trips)
-        log.info("%s 리포트를 보냈습니다 (ts=%s)", day, ts)
+        store.record(conn, day, now, ref, gap_trips)
+        log.info("%s 리포트를 보냈습니다 (%s)", day, ref)
         return 0
     except Exception:  # noqa: BLE001
         log.exception("리포트 전송 실패")

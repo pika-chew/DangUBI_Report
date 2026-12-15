@@ -8,7 +8,7 @@ K8s CronJob (dangubi, KST 09:00)
   ├─ CloudWatch   IoT·Lambda·Firehose·SQS 하루 합계                    (GetMetricData)
   ├─ S3 · Swift   그날 원본 파일 수                                    (목록 조회)
   ├─ Prometheus   PostgreSQL 볼륨 사용률 (모니터링 VM)
-  └─ Slack        채널 요약 → 스레드 본문 → 스레드 HTML 첨부           (봇 토큰)
+  └─ Slack        채널 메시지 한 개 = 요약 3줄 + HTML 파일 첨부         (봇 토큰)
 ```
 
 문장은 정해진 규칙으로 숫자에서 만든다. LLM은 쓰지 않는다.
@@ -112,7 +112,7 @@ CREATE SCHEMA IF NOT EXISTS report AUTHORIZATION ubi_report;
 }
 ```
 
-**Slack**: 봇 토큰 권한 `chat:write`, `files:write`. 봇을 `data-pipeline` 채널에 초대한다. 웹훅은 스레드·파일 업로드를 못 해서 쓰지 않는다.
+**Slack**: 봇 토큰 권한 `chat:write`, `files:write`. 봇을 `data-pipeline` 채널에 초대한다. 웹훅은 파일 업로드를 못 해서 쓰지 않는다.
 
 **네트워크**: Pod에서 모니터링 VM Prometheus(`172.16.20.20:9090`), AWS·Slack API(HTTPS)로 나갈 수 있어야 한다.
 

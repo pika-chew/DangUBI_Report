@@ -1,4 +1,4 @@
-"""Slack 메시지(채널 요약 + 스레드 본문)와 규칙 문장. LLM 없이 숫자로만 문장을 만든다."""
+"""Slack 메시지와 HTML 요약 문장. LLM 없이 숫자로만 문장을 만든다."""
 
 from .dates import label, short
 from .model import Report
@@ -73,7 +73,7 @@ def pipeline_line(report: Report) -> str:
 
 
 def summary_sentences(report: Report) -> list[str]:
-    """스레드 맨 위 요약. 항목마다 한 문장."""
+    """HTML 맨 위 요약. 항목마다 한 문장."""
     out: list[str] = []
     p, t, m, d = report.pipeline, report.throughput, report.microtrip, report.disk
 
@@ -124,101 +124,38 @@ def summary_sentences(report: Report) -> list[str]:
     return out
 
 
-def channel_message(report: Report) -> str:
-    """채널에 보이는 요약 두 줄."""
-    m, d = report.microtrip, report.disk
-    parts = [pipeline_line(report)]
-    if m.checked is not None:
-        parts.append(f"microtrip 유실 {m.gap_count}건 ({pct(m.gap_pct)})")
-    if d.data_pct is not None:
-        warn = "⚠️ " if d.data_pct >= DISK_WARN_PCT else ""
-        parts.append(f"{warn}DB 디스크 {d.data_pct:.0f}%")
-    return f"📊 *데이터 파이프라인 일일 리포트* · {label(report.day)}\n" + " · ".join(parts)
+def _cronjob_line(report: Report) -> str:
+    p = report.pipeline
+    if p.error:
+        return f"⚠️ 확인 못 함 ({p.error})"
+    if p.status == "COMPLETED":
+        return f"✅ 성공 ({p.started:%H:%M}–{p.ended:%H:%M}, {minutes(p.seconds)})"
+    text = STATUS_TEXT.get(p.status, p.status)
+    if p.status == "NOT_RUN":
+        return text
+    step = failed_step(report)
+    return text + (f" ({step} 단계)" if step else "")
 
 
-def _error(text: str | None) -> str:
-    return f"  ⚠️ 조회 실패: {text}\n" if text else ""
-
-
-def thread_message(report: Report) -> str:
-    """스레드 본문: 요약 문장 + 항목별 숫자. 자세한 표·추이는 HTML 첨부에 둔다."""
-    t, v, m, s, d, p = (
-        report.throughput,
-        report.vehicles,
-        report.microtrip,
-        report.score,
-        report.disk,
-        report.pipeline,
-    )
-    lines = ["*요약*"]
-    lines += [f"• {x}" for x in summary_sentences(report)] or ["• 요약할 값이 없습니다."]
-
-    lines += ["", "*1. 구간별 처리량*"]
-    lines.append(
-        f"  레코드  IoT 수신 {num(t.iot_received)} → Lambda {num(t.lambda_invoked)} → "
-        f"Firehose {num(t.firehose_incoming)} → S3 {num(t.firehose_to_s3)} → DB {num(t.db_records)}"
-    )
-    lines.append(f"  파일    S3 {num(t.s3_files)} → SQS {num(t.sqs_sent)} → Swift {num(t.swift_files)}")
-    gap = diff(t.firehose_incoming, t.db_records)
-    if gap is not None:
-        lines.append(
-            f"  • *전송 vs 적재* : Firehose {num(t.firehose_incoming)} → DB {num(t.db_records)} "
-            f"({signed(gap[0], 0)}건, {signed(gap[1])}%)"
-        )
-    lines += [f"  ⚠️ 조회 실패: {e}" for e in t.errors]
-
-    lines += ["", f"*2. 데이터가 들어온 차량* : {num(v.vehicles)}대 (trip {num(v.trips)}건)"]
-    if v.error:
-        lines.append(_error(v.error).rstrip())
-
-    lines += ["", "*3. CronJob 실행 시간*"]
-    if p.steps:
-        lines.append(
-            "  "
-            + " · ".join(
-                f"{x.name} {duration(x.seconds)}"
-                + ("" if x.status == "COMPLETED" else f" {STATUS_TEXT.get(x.status, x.status)}")
-                for x in p.steps
-            )
-        )
-    else:
-        lines.append(f"  {pipeline_line(report)}")
-
-    lines += ["", "*4. microtrip 유실*"]
+def _loss_line(report: Report) -> str:
+    m = report.microtrip
     if m.error:
-        lines.append(_error(m.error).rstrip())
-    if m.checked is not None:
-        lines.append(
-            f"  • {short(report.day)} 검사 : {num(m.checked)}건 중 유실 {m.gap_count}건 ({pct(m.gap_pct)})"
-            + (f" · 최대 공백 {m.max_gap_s:.0f}초" if m.gap_count else "")
-        )
-    if m.previous is not None and m.previous_date is not None:
-        solved = sum(1 for x in m.previous if x.resolved)
-        lines.append(
-            f"  • {short(m.previous_date)} 유실 {len(m.previous)}건 → 해결 {solved}건 · "
-            f"남음 {len(m.previous) - solved}건"
-        )
-    else:
-        lines.append("  • 전날 비교 : 전날 리포트 기록이 없어 비교하지 않습니다")
+        return f"⚠️ 확인 못 함 ({m.error})"
+    if m.checked is None:
+        return "⚪ 검사 기록 없음"
+    if m.gap_count:
+        return f"❗ 있음 (trip {m.gap_count}건, {pct(m.gap_pct)} · 최대 공백 {m.max_gap_s:.0f}초)"
+    return f"✅ 없음 (trip {num(m.checked)}건 검사)"
 
-    lines += [
-        "",
-        "*5. 점수 계산*",
-        f"  점수 계산 trip {num(s.scored_trips)}건 · 리포트 나간 차량 {num(s.reported_vehicles)}대 · "
-        f"점수 대기 {num(s.waiting_trips)}건",
-    ]
-    if s.error:
-        lines.append(_error(s.error).rstrip())
 
-    lines += ["", "*6. DB 디스크*"]
-    if d.error:
-        lines.append(_error(d.error).rstrip())
-    else:
-        prev = (
-            ""
-            if d.data_pct_prev is None or d.data_pct is None
-            else f" (전날 {signed(d.data_pct - d.data_pct_prev, 0)}%p)"
-        )
-        lines.append(f"  데이터 {pct(d.data_pct, 0)}{prev} · WAL {pct(d.wal_pct, 0)}")
-    lines += ["", "_자세한 표와 7일 추이는 첨부한 HTML 파일을 내려받아 브라우저로 여세요._"]
-    return "\n".join(lines)
+def message(report: Report) -> str:
+    """채널 메시지. HTML 파일과 한 메시지로 올라간다. 자세한 숫자는 HTML에 둔다."""
+    return "\n".join(
+        [
+            f"*{label(report.day)} 데이터 파이프라인 리포트입니다.*",
+            f"- CronJob : {_cronjob_line(report)}",
+            f"- 유실 : {_loss_line(report)}",
+            "",
+            "자세한 내용은 아래 HTML을 확인해 주세요.",
+        ]
+    )
