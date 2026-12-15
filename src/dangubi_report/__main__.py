@@ -62,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run is not None:
             args.dry_run.mkdir(parents=True, exist_ok=True)
             (args.dry_run / "message.txt").write_text(message, encoding="utf-8")
+            summary = "\n".join(f"- {x}" for x in text.summary_sentences(report))
+            (args.dry_run / "summary.txt").write_text(summary, encoding="utf-8")
             (args.dry_run / name).write_text(page, encoding="utf-8")
             log.info("dry-run 결과를 %s에 썼습니다", args.dry_run)
             return 0

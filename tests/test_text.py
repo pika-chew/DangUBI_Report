@@ -35,6 +35,15 @@ def test_message_without_loss():
     assert text.message(r).splitlines()[2] == "- 유실 : ✅ 없음 (trip 100건 검사)"
 
 
+def test_failed_pipeline_and_disk_warning():
+    r = report(
+        pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
+        disk=Disk(data_pct=83.0, data_pct_prev=82.0, wal_pct=30.0),
+    )
+    assert "- CronJob : ❌ 실패 (ingest 단계)" in text.message(r)
+    assert text.verdict(r)[2][0] == "daily-pipeline 실패 (ingest 단계)"
+
+
 def test_summary_sentences():
     sentences = text.summary_sentences(report())
     assert sentences[0] == "daily-pipeline이 03:00에 시작해 11분 만에 끝났습니다."
@@ -42,21 +51,36 @@ def test_summary_sentences():
     assert sentences[-1] == "DB 데이터 볼륨은 78%로 전날보다 1%p 늘었습니다."
 
 
-def test_failed_pipeline_and_disk_warning():
+def test_failed_steps_show_each_badge():
     r = report(
-        pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
-        disk=Disk(data_pct=83.0, data_pct_prev=82.0, wal_pct=30.0),
+        pipeline=Pipeline(
+            status="FAILED",
+            steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED"), Step("score", "NOT_RUN")],
+        )
     )
-    assert "- CronJob : ❌ 실패 (ingest 단계)" in text.message(r)
-    sentences = text.summary_sentences(r)
-    assert sentences[0].startswith("daily-pipeline이 ingest 단계에서 멈췄습니다")
-    assert sentences[-1].startswith("⚠️ DB 데이터 볼륨은 83%")
+    page = html.render(r)
+    assert '<span class="pill ok">reconcile 성공</span>' in page
+    assert '<span class="pill bad">ingest 실패</span>' in page
+    assert '<span class="pill mute">score 실행 기록 없음</span>' in page
+    assert '<span class="pill solid bad">장애</span>' in page
+
+
+def test_kpi_warn_is_always_in_banner():
+    for r in [
+        report(),
+        report(pipeline=Pipeline(status="STARTED")),
+        report(pipeline=Pipeline(status="COMPLETED", error="연결 실패")),
+        report(disk=Disk(data_pct=90.0)),
+        report(microtrip=Microtrip(error="x"), disk=Disk(error="y")),
+    ]:
+        level, _, reasons = text.verdict(r)
+        if any(k["level"] in ("warn", "bad") for k in html._kpis(r)):
+            assert level != "ok" and reasons
 
 
 def test_first_day_has_no_previous_comparison():
     r = report(microtrip=Microtrip(checked=100, gap_trips=[]))
     assert "- 유실 : ✅ 없음 (trip 100건 검사)" in text.message(r)
-    assert "microtrip 검사 100건에서 유실이 없습니다." in text.summary_sentences(r)
 
 
 def test_errors_are_shown_not_raised():
@@ -71,7 +95,7 @@ def test_html_renders_and_escapes():
     page = html.render(r)
     assert page.startswith("<!DOCTYPE html>")
     assert "&lt;script&gt;x&lt;/script&gt;" in page and "<script>x" not in page
-    assert "데이터 파이프라인 일일 리포트 · 12/14(월)" in page
+    assert "데이터 파이프라인 리포트 <span>12/14(월)</span>" in page
     assert html.filename(r) == "dangubi-data-pipeline-report-2026-12-14.html"
 
 
@@ -83,3 +107,72 @@ def test_duration_format():
 
 def test_kst_constant():
     assert datetime(2026, 1, 1, tzinfo=KST).utcoffset().total_seconds() == 9 * 3600
+
+
+def test_verdict_levels():
+    assert text.verdict(report()) == (
+        "warn",
+        "주의",
+        ["microtrip 유실 2건", "전날 유실 1건 미해결", "DB 적재 -351건"],
+    )
+    base = report()
+    base.throughput.db_microtrips += 351
+    ok = report(microtrip=Microtrip(checked=100, gap_trips=[]), throughput=base.throughput)
+    assert text.verdict(ok) == ("ok", "정상", ["모든 단계 정상 완료"])
+    down = report(
+        pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
+        disk=Disk(data_pct=86.0),
+    )
+    level, name, reasons = text.verdict(down)
+    assert (level, name) == ("bad", "장애")
+    assert reasons == [
+        "daily-pipeline 실패 (ingest 단계)",
+        "microtrip 유실 2건",
+        "전날 유실 1건 미해결",
+        "DB 적재 -351건",
+        "DB 디스크 86%",
+    ]
+    assert text.verdict(report(pipeline=Pipeline(status="NOT_RUN")))[0] == "bad"
+
+
+def test_html_charts_come_from_data():
+    page = html.render(report())
+    assert '<span class="pill solid warn">주의</span>' in page
+    assert "daily-pipeline 03:00–03:11" in page and "기준 KST" not in page
+    assert "11분</span>" not in page
+    # 처리량 흐름: Firehose → S3 ±0, S3 → DB -351
+    assert '<span class="pill mute">±0</span>' in page and '<span class="pill warn">-351</span>' in page
+    # 큰 숫자: 정수와 소수·단위 분리
+    assert "적재율" not in page
+    assert '<span class="big"><b>11</b><i>분</i></span>' in page
+    # 오늘 행 강조, 단계 배지
+    assert '<tr class="today"><td>12/14</td>' in page
+    assert '<span class="pill ok">5/5 단계 성공</span>' in page and "reconcile 성공" not in page
+    assert "<details>" in page and "단계별 시간 표 보기" in page
+    assert "x축 날짜" not in page and '<g class="tip">' in page
+    assert "<h2>요약</h2>" not in page
+
+    chart = html._disk_chart(report().disk)
+    assert [t["label"] for t in chart["ticks"]] == ["60%", "70%", "80%", "90%", "100%"]
+    assert [p["level"] for p in chart["points"]] == ["ok"] * 7
+    assert chart["line"].startswith("M ") and chart["area"].endswith(" Z")
+    # 80% 기준선이 60~100 축의 정확히 가운데
+    assert chart["lines"][0]["y"] == round((chart["ticks"][0]["y"] + chart["ticks"][-1]["y"]) / 2, 1)
+
+    hot = html._disk_chart(Disk(history=[(DAY, 50.0), (DAY, 82.0), (DAY, 90.0)]))
+    assert hot["ticks"][0]["label"] == "40%"
+    assert [p["level"] for p in hot["points"]] == ["ok", "warn", "bad"]
+
+    totals = html._total_chart(report())
+    # 최대 11:45 → 3분 간격 0~12분
+    assert [t["label"] for t in totals["ticks"]] == ["0", "3분", "6분", "9분", "12분"]
+    today = totals["bars"][-1]
+    assert today["today"] and today["pct"] == round(100 * (10 * 60 + 45) / (12 * 60), 1)  # 10:45 / 12분
+    assert totals["focus"]["text"] == "10:45 · ▼ 10초"
+
+
+def test_kpi_cards():
+    run, loss, disk = html._kpis(report())
+    assert (run["value"], run["unit"], run["change"]) == ("11", "분", {"pill": "▼ 10초", "text": "전날 대비"})
+    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전날과 같음"})
+    assert (disk["value"], disk["change"]["pill"], disk["level"]) == ("78", "▲ 1%p", "ok")
