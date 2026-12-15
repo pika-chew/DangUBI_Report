@@ -59,7 +59,7 @@ def _flow(items: list[tuple[str, int | None]]) -> list[dict]:
             if value is None or prev is None:
                 badge = ("mute", "-")
             elif value == prev:
-                badge = ("mute", "±0")
+                badge = ("mute", "0")
             elif value < prev:
                 badge = ("warn", f"{value - prev:,}")
             else:
@@ -75,14 +75,18 @@ def _seconds(value: float) -> str:
 
 
 def _change(value: float | None, prev: float | None, fmt) -> dict:
-    """전날 대비. pill은 증감 배지 글자(없으면 None), text는 배지 옆 설명."""
+    """전날 대비. pill은 증감 글자(없으면 None), text는 옆 설명, dir은 색을 정할 방향(up·down).
+
+    세 KPI(소요 시간·유실·디스크) 모두 늘면 나쁜 값이라 up은 주황, down은 초록으로 칠한다.
+    """
     if value is None or prev is None:
-        return {"pill": None, "text": "전날 비교 없음"}
+        return {"pill": None, "text": "전날 비교 없음", "dir": None}
     change = value - prev
     shown = fmt(change)
     if shown in ("0초", "0건", "0%p"):
-        return {"pill": None, "text": "전날과 같음"}
-    return {"pill": f"{'▲' if change > 0 else '▼'} {shown}", "text": "전날 대비"}
+        return {"pill": None, "text": "전날과 같음", "dir": None}
+    up = change > 0
+    return {"pill": f"{'▲' if up else '▼'} {shown}", "text": "전날 대비", "dir": "up" if up else "down"}
 
 
 def _disk_level(value: float | None) -> str:
@@ -165,6 +169,7 @@ def _disk_chart(d: Disk, width: int = 660, height: int = 170) -> dict | None:
         "height": height,
         "left": left,
         "right": width - right,
+        "top": top,
         "base": base,
         "label_y": height - 6,
         "line": line,

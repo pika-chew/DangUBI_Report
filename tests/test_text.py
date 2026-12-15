@@ -62,7 +62,7 @@ def test_failed_steps_show_each_badge():
     assert '<span class="pill ok">reconcile 성공</span>' in page
     assert '<span class="pill bad">ingest 실패</span>' in page
     assert '<span class="pill mute">score 실행 기록 없음</span>' in page
-    assert '<span class="pill solid bad">장애</span>' in page
+    assert '<div class="hero lv-bad">' in page and '<div class="word" role="status">장애</div>' in page
 
 
 def test_kpi_warn_is_always_in_banner():
@@ -137,17 +137,19 @@ def test_verdict_levels():
 
 def test_html_charts_come_from_data():
     page = html.render(report())
-    assert '<span class="pill solid warn">주의</span>' in page
+    assert '<div class="hero lv-warn">' in page and '<div class="word" role="status">주의</div>' in page
     assert "daily-pipeline 03:00–03:11" in page and "기준 KST" not in page
     assert "11분</span>" not in page
-    # 처리량 흐름: Firehose → S3 ±0, S3 → DB -351
-    assert '<span class="pill mute">±0</span>' in page and '<span class="pill warn">-351</span>' in page
-    # 큰 숫자: 정수와 소수·단위 분리
+    # 처리량 흐름: Firehose → S3 0, S3 → DB -351(주황 점선)
+    assert '<span class="diff mute">0</span>' in page
+    assert '<span class="seg warn"></span><span class="diff warn">-351</span>' in page
+    # 큰 숫자와 단위, 전날 대비 방향 색(줄면 초록)
     assert "적재율" not in page
-    assert '<span class="big"><b>11</b><i>분</i></span>' in page
+    assert '<span class="big">11<i>분</i></span>' in page
+    assert '<div class="chg"><b class="down">▼ 10초</b>전날 대비</div>' in page
     # 오늘 행 강조, 단계 배지
     assert '<tr class="today"><td>12/14</td>' in page
-    assert '<span class="pill ok">5/5 단계 성공</span>' in page and "reconcile 성공" not in page
+    assert "12/14 단계 5개 모두 성공" in page and "reconcile 성공" not in page
     assert "<details>" in page and "단계별 시간 표 보기" in page
     assert "x축 날짜" not in page and '<g class="tip">' in page
     assert "<h2>요약</h2>" not in page
@@ -173,6 +175,10 @@ def test_html_charts_come_from_data():
 
 def test_kpi_cards():
     run, loss, disk = html._kpis(report())
-    assert (run["value"], run["unit"], run["change"]) == ("11", "분", {"pill": "▼ 10초", "text": "전날 대비"})
-    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전날과 같음"})
+    assert (run["value"], run["unit"], run["change"]) == (
+        "11",
+        "분",
+        {"pill": "▼ 10초", "text": "전날 대비", "dir": "down"},
+    )
+    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전날과 같음", "dir": None})
     assert (disk["value"], disk["change"]["pill"], disk["level"]) == ("78", "▲ 1%p", "ok")
