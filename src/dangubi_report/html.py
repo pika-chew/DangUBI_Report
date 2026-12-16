@@ -28,8 +28,9 @@ _BADGE = {
     "해결": "ok",
     "FAILED": "bad",
     "STOPPED": "bad",
-    "MISMATCHED": "bad",
-    "남음": "bad",
+    # 주의 원인은 주황. 빨강은 장애(배치 실패·중지)에만 쓴다
+    "MISMATCHED": "warn",
+    "미해결": "warn",
     "STARTED": "warn",
     "STARTING": "warn",
     "ABANDONED": "warn",
@@ -69,24 +70,43 @@ def _flow(items: list[tuple[str, int | None]]) -> list[dict]:
     return out
 
 
+def _clock(seconds: float | None, unit: tuple[str, str, str], sep: str) -> str:
+    if seconds is None:
+        return "-"
+    h, rem = divmod(int(round(seconds)), 3600)
+    m, s = divmod(rem, 60)
+    parts = ([f"{h}{unit[0]}"] if h else []) + ([f"{m}{unit[1]}"] if h or m else []) + [f"{s}{unit[2]}"]
+    return sep.join(parts)
+
+
+def bar_time(seconds: float | None) -> str:
+    """막대 라벨: 10분 45초"""
+    return _clock(seconds, ("시간", "분", "초"), " ")
+
+
+def table_time(seconds: float | None) -> str:
+    """표: 10m 45s"""
+    return _clock(seconds, ("h", "m", "s"), " ")
+
+
 def _seconds(value: float) -> str:
     value = abs(value)
     return f"{value:.0f}초" if value < 60 else text.duration(value)
 
 
 def _change(value: float | None, prev: float | None, fmt) -> dict:
-    """전날 대비. pill은 증감 글자(없으면 None), text는 옆 설명, dir은 색을 정할 방향(up·down).
+    """전일 대비. pill은 증감 글자(없으면 None), text는 옆 설명, dir은 색을 정할 방향(up·down).
 
     세 KPI(소요 시간·유실·디스크) 모두 늘면 나쁜 값이라 up은 주황, down은 초록으로 칠한다.
     """
     if value is None or prev is None:
-        return {"pill": None, "text": "전날 비교 없음", "dir": None}
+        return {"pill": None, "text": "전일 비교 없음", "dir": None}
     change = value - prev
     shown = fmt(change)
     if shown in ("0초", "0건", "0%p"):
-        return {"pill": None, "text": "전날과 같음", "dir": None}
+        return {"pill": None, "text": "전일 동일", "dir": None}
     up = change > 0
-    return {"pill": f"{'▲' if up else '▼'} {shown}", "text": "전날 대비", "dir": "up" if up else "down"}
+    return {"pill": f"{'▲' if up else '▼'} {shown}", "text": "전일 대비", "dir": "up" if up else "down"}
 
 
 def _disk_level(value: float | None) -> str:
@@ -125,7 +145,9 @@ def _kpis(report: Report) -> list[dict]:
             change=_change(m.gap_count, prev, lambda c: f"{abs(c):.0f}건"),
         )
 
-    disk = {"label": "DB 디스크", "unit": "%", "level": _disk_level(d.data_pct)}
+    # 디스크는 85%를 넘어도 판정은 주의라 점은 주황까지만 쓴다(빨강은 장애에만)
+    disk_level = _disk_level(d.data_pct)
+    disk = {"label": "DB 디스크", "unit": "%", "level": "warn" if disk_level == "bad" else disk_level}
     if d.error or d.data_pct is None:
         disk.update(value="-", unit="", level="warn" if d.error else "mute", change=_change(None, None, str))
     else:
@@ -194,22 +216,28 @@ def _total_chart(report: Report) -> dict | None:
     if not top_value:
         return None
     step = next((s for s in (1, 2, 3, 5, 10, 15, 20, 30, 60, 120) if math.ceil(top_value / 60 / s) <= 4), 240)
-    high = math.ceil(top_value / 60 / step) * step * 60
+    # 위끝은 가장 긴 막대보다 10% 이상 높인다(분 단위 올림). 막대 위 숫자가 들어갈 여백이다.
+    # 격자선은 가장 긴 막대 높이까지만 긋는다. 그 위에 선이 있으면 막대 위 숫자와 겹친다.
+    high = math.ceil(top_value * 1.1 / 60) * 60
 
     def pct(seconds: float) -> float:
         return round(100 * seconds / high, 1)
 
     bars, focus = [], None
     for day, value in totals:
-        bar = {"pct": pct(value or 0), "day": short(day), "today": day == report.day, "time": text.duration(value)}
+        bar = {"pct": pct(value or 0), "day": short(day), "today": day == report.day, "time": bar_time(value)}
         bars.append(bar)
         if bar["today"]:
             prev = dict(totals).get(day - timedelta(days=1))
             change = _change(value, prev, _seconds)
-            words = text.duration(value) + (f" · {change['pill']}" if change["pill"] else f" · {change['text']}")
+            words = bar_time(value) + (f" · {change['pill']}" if change["pill"] else f" · {change['text']}")
             focus = {"text": words}
     return {
-        "ticks": [{"pct": pct(m * 60), "label": f"{m}분" if m else "0"} for m in range(0, high // 60 + 1, step)],
+        "ticks": [
+            {"pct": pct(m * 60), "label": f"{m}분" if m else "0"}
+            for m in range(0, high // 60 + 1, step)
+            if m * 60 <= top_value
+        ],
         "bars": bars,
         "focus": focus,
     }
@@ -226,7 +254,7 @@ def _run_chart(report: Report, names: list[str]) -> list[dict]:
             value = row.get(name)
             if value and longest:
                 segments.append(
-                    {"name": name, "color": i, "w": round(100.0 * value / longest, 2), "time": text.duration(value)}
+                    {"name": name, "color": i, "w": round(100.0 * value / longest, 2), "time": bar_time(value)}
                 )
         out.append({"day": short(day), "today": day == report.day, "segments": segments, "total": _total(row)})
     return out
@@ -295,6 +323,8 @@ def render(report: Report) -> str:
         pct=text.pct,
         signed=text.signed,
         duration=text.duration,
+        bar_time=bar_time,
+        table_time=table_time,
         status_word=lambda s: text.STATUS_WORD.get(s, s),
         badge=_badge,
         row_total=_total,

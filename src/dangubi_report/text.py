@@ -167,13 +167,13 @@ def verdict(report: Report) -> tuple[str, str, list[Reason]]:
     elif m.gap_count:
         warn.append(
             (
-                f"trip {m.gap_count}건에서 주행 기록 일부가 빠짐",
-                "늦게 도착한 기록이면 다음 날 재검사에서 채워진다",
+                f"trip {m.gap_count}건에서 주행 기록 일부 유실",
+                "늦게 도착한 기록이면 다음 날 재검사에서 해결된다",
             )
         )
     left = sum(1 for x in (m.previous or []) if not x.resolved)
     if left:
-        warn.append((f"전날 빠진 trip {left}건이 아직 안 채워짐", "재검사로도 해결되지 않아 확인이 필요하다"))
+        warn.append((f"전날 유실 {left}건 미해결", "재검사에서도 공백 구간이 남아 확인이 필요하다"))
     if d.error:
         warn.append(("DB 디스크 사용량을 읽지 못함", unread))
     elif d.data_pct is not None and d.data_pct >= DISK_WARN_PCT:

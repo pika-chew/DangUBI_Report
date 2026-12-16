@@ -117,8 +117,8 @@ def test_verdict_levels():
         "warn",
         "주의",
         [
-            ("trip 2건에서 주행 기록 일부가 빠짐", "늦게 도착한 기록이면 다음 날 재검사에서 채워진다"),
-            ("전날 빠진 trip 1건이 아직 안 채워짐", "재검사로도 해결되지 않아 확인이 필요하다"),
+            ("trip 2건에서 주행 기록 일부 유실", "늦게 도착한 기록이면 다음 날 재검사에서 해결된다"),
+            ("전날 유실 1건 미해결", "재검사에서도 공백 구간이 남아 확인이 필요하다"),
         ],
     )
     # DB 저장이 Firehose보다 적어도(sample -351) 판정에는 넣지 않는다
@@ -132,8 +132,8 @@ def test_verdict_levels():
     assert (level, name) == ("bad", "장애")
     assert [title for title, _ in reasons] == [
         "새벽 배치가 ingest 단계에서 실패",
-        "trip 2건에서 주행 기록 일부가 빠짐",
-        "전날 빠진 trip 1건이 아직 안 채워짐",
+        "trip 2건에서 주행 기록 일부 유실",
+        "전날 유실 1건 미해결",
         "DB 디스크 86% 사용",
     ]
     assert reasons[-1][1] == "PVC 알람 기준(85%)을 넘었다. 볼륨을 늘리거나 정리한다"
@@ -151,7 +151,7 @@ def test_html_charts_come_from_data():
     # 큰 숫자와 단위, 전날 대비 방향 색(줄면 초록)
     assert "적재율" not in page
     assert '<span class="big">11<i>분</i></span>' in page
-    assert '<div class="chg"><b class="down">▼ 10초</b>전날 대비</div>' in page
+    assert '<div class="chg"><b class="down">▼ 10초</b>전일 대비</div>' in page
     # 오늘 행 강조, 단계 배지
     assert '<tr class="today"><td>12/14</td>' in page
     assert "12/14 단계 5개 모두 성공" in page and "reconcile 성공" not in page
@@ -171,11 +171,14 @@ def test_html_charts_come_from_data():
     assert [p["level"] for p in hot["points"]] == ["ok", "warn", "bad"]
 
     totals = html._total_chart(report())
-    # 최대 11:45 → 3분 간격 0~12분
-    assert [t["label"] for t in totals["ticks"]] == ["0", "3분", "6분", "9분", "12분"]
+    # 최대 11:45 → 3분 간격, 위끝 13분. 12분 선은 막대 위 숫자와 겹치므로 긋지 않는다
+    assert [t["label"] for t in totals["ticks"]] == ["0", "3분", "6분", "9분"]
     today = totals["bars"][-1]
-    assert today["today"] and today["pct"] == round(100 * (10 * 60 + 45) / (12 * 60), 1)  # 10:45 / 12분
-    assert totals["focus"]["text"] == "10:45 · ▼ 10초"
+    # 위끝은 11:45의 1.1배를 분 단위로 올린 13분
+    assert today["today"] and today["pct"] == round(100 * (10 * 60 + 45) / (13 * 60), 1)
+    assert today["time"] == "10분 45초"
+    assert totals["focus"]["text"] == "10분 45초 · ▼ 10초"
+    assert html.table_time(645) == "10m 45s" and html.table_time(3700) == "1h 1m 40s" and html.table_time(45) == "45s"
 
 
 def test_kpi_cards():
@@ -183,7 +186,7 @@ def test_kpi_cards():
     assert (run["value"], run["unit"], run["change"]) == (
         "11",
         "분",
-        {"pill": "▼ 10초", "text": "전날 대비", "dir": "down"},
+        {"pill": "▼ 10초", "text": "전일 대비", "dir": "down"},
     )
-    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전날과 같음", "dir": None})
+    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전일 동일", "dir": None})
     assert (disk["value"], disk["change"]["pill"], disk["level"]) == ("78", "▲ 1%p", "ok")
