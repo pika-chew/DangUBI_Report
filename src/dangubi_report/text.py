@@ -146,13 +146,13 @@ def verdict(report: Report) -> tuple[str, str, list[Reason]]:
     """HTML 판정 배너. (ok|warn|bad, 판정, 이유 목록). 이유는 (무슨 일인지, 그래서 어떤지)다.
 
     장애: daily-pipeline이 실패·중지했거나 실행 기록이 없다.
-    주의: microtrip 유실 1건 이상, 전날 유실 미해결, DB 디스크 80% 이상,
+    주의: microtrip 유실 1건 이상, 전날 유실 미해결, 점수 미산출(대기 초과) trip, DB 디스크 80% 이상,
           아직 실행 중, 판정에 쓰는 값을 읽지 못함.
     HTML KPI 카드가 주황·빨강이면 그 이유가 여기에도 반드시 들어간다(카드 색과 배너가 어긋나지 않게).
     점수 대기 trip은 24시간 대기 때문에 평소에도 있어서 판정에 넣지 않는다.
     DB 저장이 Firehose보다 적은 것도 넣지 않는다. 차이는 이미 저장된 레코드를 건너뛴 것이라 평소에도 생긴다.
     """
-    p, m, d = report.pipeline, report.microtrip, report.disk
+    p, m, d, s = report.pipeline, report.microtrip, report.disk, report.score
     unread = "리포트를 만들 때 조회에 실패해 판단을 보류했다"
     bad: list[Reason] = []
     warn: list[Reason] = []
@@ -174,6 +174,13 @@ def verdict(report: Report) -> tuple[str, str, list[Reason]]:
     left = sum(1 for x in (m.previous or []) if not x.resolved)
     if left:
         warn.append((f"전날 유실 {left}건 미해결", "재검사에서도 공백 구간이 남아 확인이 필요하다"))
+    if s.overdue_trips:
+        warn.append(
+            (
+                f"대기 초과 trip {s.overdue_trips}건 점수 미산출",
+                "적재 후 24시간이 지났는데 점수가 없다. 점수 단계 로그를 확인한다",
+            )
+        )
     if d.error:
         warn.append(("DB 디스크 사용량을 읽지 못함", unread))
     elif d.data_pct is not None and d.data_pct >= DISK_WARN_PCT:
@@ -186,7 +193,7 @@ def verdict(report: Report) -> tuple[str, str, list[Reason]]:
         return "bad", "장애", bad + warn
     if warn:
         return "warn", "주의", warn
-    return "ok", "정상", [("모든 단계 정상 완료", "새벽 배치, 유실 검사, 디스크 모두 이상 없다")]
+    return "ok", "정상", [("모든 단계 정상 완료", "새벽 배치, 유실 검사, 점수 산출, 디스크 모두 이상 없다")]
 
 
 def _cronjob_line(report: Report) -> str:

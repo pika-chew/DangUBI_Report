@@ -202,9 +202,14 @@ def test_kpi_cards():
 
 def test_waiting_trips_split():
     page = html.render(report())
-    assert "24시간 대기 중 <b>69건</b>" in page and "24시간 지났는데 점수 없음 <b>0건</b>" in page
+    assert "24시간 대기 중 <b>69건</b>" in page and "대기 초과 (점수 미산출) <b>0건</b>" in page
+    assert "점수 대기 trip" not in page
     late = report(score=Score(scored_trips=10, reported_vehicles=5, waiting_trips=69, overdue_trips=4))
     assert late.score.settling_trips == 65
-    assert '24시간 지났는데 점수 없음 <b class="warn-t">4건</b>' in html.render(late)
-    # 점수 단계가 안 돌았으면 나누지 않는다
-    assert "24시간 대기 중" not in html.render(report(score=Score(waiting_trips=69)))
+    assert '대기 초과 (점수 미산출) <b class="warn-t">4건</b>' in html.render(late)
+    # 대기 초과는 판정 이유에도 들어간다
+    level, _, reasons = text.verdict(late)
+    assert level == "warn" and reasons[-1][0] == "대기 초과 trip 4건 점수 미산출"
+    # 점수 단계가 안 돌았으면 나누지 않고 합계만 보인다
+    unsplit = html.render(report(score=Score(waiting_trips=69)))
+    assert "24시간 대기 중" not in unsplit and "점수 대기 trip <b>69건</b>" in unsplit
