@@ -222,7 +222,7 @@ def _total_chart(report: Report) -> dict | None:
         return None
     step = next((s for s in (1, 2, 3, 5, 10, 15, 20, 30, 60, 120) if math.ceil(top_value / 60 / s) <= 4), 240)
     # 위끝은 가장 긴 막대보다 10% 이상 높인다(분 단위 올림). 막대 위 숫자가 들어갈 여백이다.
-    # 격자선은 가장 긴 막대 높이까지만 긋는다. 그 위에 선이 있으면 막대 위 숫자와 겹친다.
+    # 눈금은 step 간격으로 위끝 아래까지만 긋는다. 위끝 자리에는 선과 라벨을 두지 않는다.
     high = math.ceil(top_value * 1.1 / 60) * 60
 
     def pct(seconds: float) -> float:
@@ -241,7 +241,7 @@ def _total_chart(report: Report) -> dict | None:
         "ticks": [
             {"pct": pct(m * 60), "label": f"{m}분" if m else "0"}
             for m in range(0, high // 60 + 1, step)
-            if m * 60 <= top_value
+            if m * 60 < high
         ],
         "bars": bars,
         "focus": focus,

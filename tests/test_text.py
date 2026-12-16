@@ -179,8 +179,8 @@ def test_html_charts_come_from_data():
     assert [p["level"] for p in hot["points"]] == ["ok", "warn", "bad"]
 
     totals = html._total_chart(report())
-    # 최대 11:45 → 3분 간격, 위끝 13분. 12분 선은 막대 위 숫자와 겹치므로 긋지 않는다
-    assert [t["label"] for t in totals["ticks"]] == ["0", "3분", "6분", "9분"]
+    # 최대 11:45 → 3분 간격 0~12분, 위끝 13분 자리에는 선을 긋지 않는다
+    assert [t["label"] for t in totals["ticks"]] == ["0", "3분", "6분", "9분", "12분"]
     today = totals["bars"][-1]
     # 위끝은 11:45의 1.1배를 분 단위로 올린 13분
     assert today["today"] and today["pct"] == round(100 * (10 * 60 + 45) / (13 * 60), 1)
