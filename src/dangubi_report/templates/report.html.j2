@@ -243,7 +243,7 @@ footer{font-size:12px;color:var(--faint)}
   <div class="lane-t">파일</div>
   {{ lane(file_flow) }}
   {% for e in t.errors %}<p class="err">조회 실패: {{ e }}</p>{% endfor %}
-  <p class="note">CloudWatch는 KST 하루 합계, DB는 그날 수집 시각의 microtrip 행({{ num(t.db_microtrips) }})과 그날 받은 trip 요약({{ num(t.db_trip_summaries) }})의 합이다. 중복으로 다시 들어온 레코드는 DB에서 한 번만 센다.</p>
+  <p class="note">CloudWatch는 KST 하루 동안 받은 건수, DB는 그날 받은 파일을 새벽 배치가 적재하며 새로 저장한 microtrip 행({{ num(t.db_microtrips) }})과 trip 요약({{ num(t.db_trip_summaries) }})의 합이다. 이미 저장된 레코드가 다시 들어오면 건너뛰므로 그만큼 적게 나온다.</p>
 </div></div>
 
 <!-- CronJob | 차량·점수 + DB 디스크 -->

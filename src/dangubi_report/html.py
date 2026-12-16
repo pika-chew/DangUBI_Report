@@ -248,7 +248,7 @@ def render(report: Report) -> str:
             ("Lambda 호출", t.lambda_invoked),
             ("Firehose 수신", t.firehose_incoming),
             ("Firehose → S3", t.firehose_to_s3),
-            ("DB 적재", t.db_records),
+            ("DB 저장 (중복 제외)", t.db_records),
         ]
     )
     file_flow = _flow([("S3 파일", t.s3_files), ("SQS 메시지", t.sqs_sent), ("Swift 파일", t.swift_files)])

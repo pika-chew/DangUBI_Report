@@ -47,8 +47,8 @@ class Throughput:
     lambda_invoked: int | None = None  # 전처리 Lambda 호출
     firehose_incoming: int | None = None  # Lambda가 Firehose로 보낸 레코드
     firehose_to_s3: int | None = None  # Firehose가 S3에 쓴 레코드
-    db_microtrips: int | None = None  # 그날 수집 시각의 microtrip 행
-    db_trip_summaries: int | None = None  # 그날 받은 trip 요약(ty=3)
+    db_microtrips: int | None = None  # 그 날짜 파일 적재 때 새로 넣은 microtrip 행
+    db_trip_summaries: int | None = None  # 그 날짜 파일 적재 때 받은 trip 요약(ty=3)
     # 파일 흐름
     s3_files: int | None = None
     sqs_sent: int | None = None

@@ -18,7 +18,7 @@ K8s CronJob (dangubi, KST 09:00)
 | 항목 | 출처 | 기준 |
 | --- | --- | --- |
 | 1. 구간별 처리량 | CloudWatch, S3·Swift 목록, PostgreSQL | 레코드: IoT 수신 → Lambda 호출 → Firehose 수신 → Firehose→S3 → DB. 파일: S3 → SQS → Swift |
-| 전송 vs 적재 | 위와 같음 | Firehose 수신 레코드 대비 DB(그날 수집 시각의 microtrip + 그날 받은 trip 요약) |
+| 전송 vs 적재 | 위와 같음 | Firehose 수신 레코드 대비 DB(그 날짜 dailyJob 적재 단계가 새로 넣은 microtrip + 받은 trip 요약). 단말기 시각이 실제와 달라 적재 시각으로 센다 |
 | 2. 데이터가 들어온 차량 | `trip` | 그날 microtrip 수집 구간이 걸친 trip과 그 차량 수 |
 | 3. CronJob 실행 시간 | `batch_step_execution` | 그 날짜(`targetDate`) dailyJob의 단계별 시간, 최근 7일 |
 | 4. microtrip 유실 | `trip_microtrip_check`, `report.microtrip_gap_snapshot` | 그 날짜 dailyJob 검사에서 `gap_count > 0`인 trip(Grafana microtrip 알람과 같은 범위), 전날 유실 trip의 지금 상태 |

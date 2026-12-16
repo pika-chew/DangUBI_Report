@@ -113,7 +113,7 @@ def test_verdict_levels():
     assert text.verdict(report()) == (
         "warn",
         "주의",
-        ["microtrip 유실 2건", "전날 유실 1건 미해결", "DB 적재 -351건"],
+        ["microtrip 유실 2건", "전날 유실 1건 미해결", "DB 저장 -351건"],
     )
     base = report()
     base.throughput.db_microtrips += 351
@@ -129,7 +129,7 @@ def test_verdict_levels():
         "daily-pipeline 실패 (ingest 단계)",
         "microtrip 유실 2건",
         "전날 유실 1건 미해결",
-        "DB 적재 -351건",
+        "DB 저장 -351건",
         "DB 디스크 86%",
     ]
     assert text.verdict(report(pipeline=Pipeline(status="NOT_RUN")))[0] == "bad"
