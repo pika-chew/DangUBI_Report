@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 
 from dangubi_report import html, text
 from dangubi_report.dates import KST, day_window, default_target, utc_naive
-from dangubi_report.model import Disk, Microtrip, Pipeline, Step
+from dangubi_report.model import Disk, Microtrip, Pipeline, Score, Step
 
 from sample import DAY, report
 
@@ -198,3 +198,13 @@ def test_kpi_cards():
     )
     assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전일 동일", "dir": None})
     assert (disk["value"], disk["change"]["pill"], disk["level"]) == ("78", "▲ 1%p", "ok")
+
+
+def test_waiting_trips_split():
+    page = html.render(report())
+    assert "24시간 대기 중 <b>69건</b>" in page and "24시간 지났는데 점수 없음 <b>0건</b>" in page
+    late = report(score=Score(scored_trips=10, reported_vehicles=5, waiting_trips=69, overdue_trips=4))
+    assert late.score.settling_trips == 65
+    assert '24시간 지났는데 점수 없음 <b class="warn-t">4건</b>' in html.render(late)
+    # 점수 단계가 안 돌았으면 나누지 않는다
+    assert "24시간 대기 중" not in html.render(report(score=Score(waiting_trips=69)))

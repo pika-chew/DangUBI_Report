@@ -115,7 +115,17 @@ class Microtrip:
 class Score:
     scored_trips: int | None = None
     reported_vehicles: int | None = None
-    waiting_trips: int | None = None
+    waiting_trips: int | None = None  # 종료됐지만 점수가 없는 trip 전체
+    # 그중 그날 점수 단계가 돌 때 이미 적재 후 24시간이 지나 있었는데도 점수가 없는 trip. 점수 단계가 안 돌았으면 None
+    overdue_trips: int | None = None
+
+    @property
+    def settling_trips(self) -> int | None:
+        """24시간 대기 중(정상)인 trip."""
+        if self.waiting_trips is None or self.overdue_trips is None:
+            return None
+        return self.waiting_trips - self.overdue_trips
+
     error: str | None = None
 
 

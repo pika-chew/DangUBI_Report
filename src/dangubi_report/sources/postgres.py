@@ -261,14 +261,19 @@ def score(conn: psycopg.Connection, day: date) -> Score:
     result.reported_vehicles = conn.execute(
         "SELECT count(*) FROM vehicle_score_report WHERE report_date = %s", (day,)
     ).fetchone()[0]
-    # 종료됐지만 아직 점수가 없는 trip: 대부분 settle-delay(24시간)를 기다리는 중이다
-    result.waiting_trips = conn.execute(
-        """
+    # 종료됐지만 아직 점수가 없는 trip
+    waiting = """
         SELECT count(*) FROM trip t
         WHERE t.status = 'COMPLETED'
           AND NOT EXISTS (SELECT 1 FROM trip_score_metric m WHERE m.trip_id = t.id)
-        """
-    ).fetchone()[0]
+    """
+    result.waiting_trips = conn.execute(waiting).fetchone()[0]
+    # 그중 점수 단계가 시작할 때 이미 마지막 적재 후 settle-delay(24시간)가 지나 있던 trip.
+    # 점수 단계는 "시작 시각 - 24시간" 이전에 적재된 trip을 모두 매기므로(CronJob ScoreTripReader), 여기 남으면 빠진 것이다.
+    if window is not None:
+        result.overdue_trips = conn.execute(
+            waiting + " AND t.last_ingested_at <= %s", (window[0] - timedelta(hours=24),)
+        ).fetchone()[0]
     if window is None:
         result.error = "점수 계산이 완료되지 않았습니다"
     return result
