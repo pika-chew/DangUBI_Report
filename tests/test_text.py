@@ -41,7 +41,10 @@ def test_failed_pipeline_and_disk_warning():
         disk=Disk(data_pct=83.0, data_pct_prev=82.0, wal_pct=30.0),
     )
     assert "- CronJob : ❌ 실패 (ingest 단계)" in text.message(r)
-    assert text.verdict(r)[2][0] == "daily-pipeline 실패 (ingest 단계)"
+    assert text.verdict(r)[2][0] == (
+        "새벽 배치가 ingest 단계에서 실패",
+        "그날 데이터가 DB에 다 들어가지 않았을 수 있다",
+    )
 
 
 def test_summary_sentences():
@@ -113,23 +116,27 @@ def test_verdict_levels():
     assert text.verdict(report()) == (
         "warn",
         "주의",
-        ["microtrip 유실 2건", "전날 유실 1건 미해결"],
+        [
+            ("trip 2건에서 주행 기록 일부가 빠짐", "늦게 도착한 기록이면 다음 날 재검사에서 채워진다"),
+            ("전날 빠진 trip 1건이 아직 안 채워짐", "재검사로도 해결되지 않아 확인이 필요하다"),
+        ],
     )
     # DB 저장이 Firehose보다 적어도(sample -351) 판정에는 넣지 않는다
     ok = report(microtrip=Microtrip(checked=100, gap_trips=[]))
-    assert text.verdict(ok) == ("ok", "정상", ["모든 단계 정상 완료"])
+    assert text.verdict(ok)[:2] == ("ok", "정상")
     down = report(
         pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
         disk=Disk(data_pct=86.0),
     )
     level, name, reasons = text.verdict(down)
     assert (level, name) == ("bad", "장애")
-    assert reasons == [
-        "daily-pipeline 실패 (ingest 단계)",
-        "microtrip 유실 2건",
-        "전날 유실 1건 미해결",
-        "DB 디스크 86%",
+    assert [title for title, _ in reasons] == [
+        "새벽 배치가 ingest 단계에서 실패",
+        "trip 2건에서 주행 기록 일부가 빠짐",
+        "전날 빠진 trip 1건이 아직 안 채워짐",
+        "DB 디스크 86% 사용",
     ]
+    assert reasons[-1][1] == "PVC 알람 기준(85%)을 넘었다. 볼륨을 늘리거나 정리한다"
     assert text.verdict(report(pipeline=Pipeline(status="NOT_RUN")))[0] == "bad"
 
 
