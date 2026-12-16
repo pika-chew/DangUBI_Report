@@ -121,8 +121,8 @@ details[open] summary{margin-bottom:8px}
 .callout{margin-top:20px;padding:11px 16px;border-left:3px solid #c3c8d0;background:#f4f6f8;font-size:14px}
 .callout b{margin-left:2px}
 .callout ul{margin:0;padding:0;list-style:none;font-size:13px}
-.callout li{margin:3px 0;word-break:keep-all}
-.callout li small{margin-left:8px;font-size:12px;color:var(--faint)}
+.callout li{margin:0 0 6px;word-break:keep-all}.callout li:last-child{margin-bottom:0}
+.callout li small{display:block;font-size:12px;color:var(--faint)}
 .disk-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
 .disk-head h2{margin:0;font-size:17px}
 .disk-head .big{margin:0;font-size:30px}
@@ -336,8 +336,8 @@ footer{font-size:12px;color:var(--faint)}
     <div class="callout">
       {% if s.overdue_trips is not none %}
       <ul>
-        <li>24시간 대기 중 <b>{{ num(s.settling_trips) }}건</b><small>적재 후 24시간이 지나면 점수 산출</small></li>
-        <li>대기 초과 (점수 미산출) <b{% if s.overdue_trips %} class="warn-t"{% endif %}>{{ num(s.overdue_trips) }}건</b><small>점수 단계에서 빠진 trip</small></li>
+        <li>24시간 대기 중 <b>{{ num(s.settling_trips) }}건</b><small>마지막 적재 후 24시간이 지나면 다음 새벽 배치에서 점수 산출</small></li>
+        <li>대기 초과 (점수 미산출) <b{% if s.overdue_trips %} class="warn-t"{% endif %}>{{ num(s.overdue_trips) }}건</b><small>오늘 새벽 배치 기준 24시간이 지났는데 점수가 없는 trip</small></li>
       </ul>
       {% else %}
       <div>점수 대기 trip <b>{{ num(s.waiting_trips) }}건</b></div>

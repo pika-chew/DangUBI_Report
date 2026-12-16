@@ -178,7 +178,7 @@ def verdict(report: Report) -> tuple[str, str, list[Reason]]:
         warn.append(
             (
                 f"대기 초과 trip {s.overdue_trips}건 점수 미산출",
-                "적재 후 24시간이 지났는데 점수가 없다. 점수 단계 로그를 확인한다",
+                "오늘 새벽 배치 시점에 적재 후 24시간이 지났는데 점수가 매겨지지 않았다. 점수 단계 로그를 확인한다",
             )
         )
     if d.error:
