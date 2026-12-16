@@ -122,12 +122,13 @@ def verdict(report: Report) -> tuple[str, str, list[str]]:
     """HTML 판정 배너. (ok|warn|bad, 판정, 이유).
 
     장애: daily-pipeline이 실패·중지했거나 실행 기록이 없다.
-    주의: microtrip 유실 1건 이상, 전날 유실 미해결, DB 저장이 Firehose보다 적음, DB 디스크 80% 이상,
+    주의: microtrip 유실 1건 이상, 전날 유실 미해결, DB 디스크 80% 이상,
           아직 실행 중, 판정에 쓰는 값을 읽지 못함.
     HTML KPI 카드가 주황·빨강이면 그 이유가 여기에도 반드시 들어간다(카드 색과 배너가 어긋나지 않게).
     점수 대기 trip은 24시간 대기 때문에 평소에도 있어서 판정에 넣지 않는다.
+    DB 저장이 Firehose보다 적은 것도 넣지 않는다. 차이는 이미 저장된 레코드를 건너뛴 것이라 평소에도 생긴다.
     """
-    p, t, m, d = report.pipeline, report.throughput, report.microtrip, report.disk
+    p, m, d = report.pipeline, report.microtrip, report.disk
     bad: list[str] = []
     warn: list[str] = []
     if p.error:
@@ -144,9 +145,6 @@ def verdict(report: Report) -> tuple[str, str, list[str]]:
     left = sum(1 for x in (m.previous or []) if not x.resolved)
     if left:
         warn.append(f"전날 유실 {left}건 미해결")
-    gap = diff(t.firehose_incoming, t.db_records)
-    if gap is not None and gap[0] < 0:
-        warn.append(f"DB 저장 {gap[0]:,}건")
     if d.error:
         warn.append("DB 디스크 확인 못 함")
     elif d.data_pct is not None and d.data_pct >= DISK_WARN_PCT:

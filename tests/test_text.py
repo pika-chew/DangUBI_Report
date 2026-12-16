@@ -113,11 +113,10 @@ def test_verdict_levels():
     assert text.verdict(report()) == (
         "warn",
         "주의",
-        ["microtrip 유실 2건", "전날 유실 1건 미해결", "DB 저장 -351건"],
+        ["microtrip 유실 2건", "전날 유실 1건 미해결"],
     )
-    base = report()
-    base.throughput.db_microtrips += 351
-    ok = report(microtrip=Microtrip(checked=100, gap_trips=[]), throughput=base.throughput)
+    # DB 저장이 Firehose보다 적어도(sample -351) 판정에는 넣지 않는다
+    ok = report(microtrip=Microtrip(checked=100, gap_trips=[]))
     assert text.verdict(ok) == ("ok", "정상", ["모든 단계 정상 완료"])
     down = report(
         pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
@@ -129,7 +128,6 @@ def test_verdict_levels():
         "daily-pipeline 실패 (ingest 단계)",
         "microtrip 유실 2건",
         "전날 유실 1건 미해결",
-        "DB 저장 -351건",
         "DB 디스크 86%",
     ]
     assert text.verdict(report(pipeline=Pipeline(status="NOT_RUN")))[0] == "bad"
