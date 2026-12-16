@@ -75,7 +75,7 @@ def report(**overrides) -> Report:
         microtrip=Microtrip(
             checked=12_370, gap_trips=gaps, unverifiable=3, previous_date=DAY - timedelta(days=1), previous=previous
         ),
-        score=Score(scored_trips=12_301, reported_vehicles=998, waiting_trips=69),
+        score=Score(scored_trips=12_301, reported_vehicles=998, waiting_trips=69, overdue_trips=0),
         disk=Disk(
             data_pct=78.2,
             data_pct_prev=77.1,

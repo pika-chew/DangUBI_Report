@@ -8,7 +8,7 @@
 :root{
   --brand:#2f56c9;--brand-soft:#d6def5;
   --bg:#e9ecef;--card:#fff;--ink:#1b2230;--mute:#5f6876;--faint:#8b93a0;--line:#e2e5ea;--soft:#f5f6f8;
-  --ok:#1d8a5a;--ok-bg:#eaf6ef;--warn:#c8690a;--warn-bg:#fdf3e7;--warn-band:#fbeadb;--bad:#c73a2e;--bad-bg:#fdecea;
+  --ok:#1d8a5a;--ok-bg:#eaf6ef;--warn:#c8690a;--warn-bg:#fdf3e7;--warn-band:#fbeadb;--bad:#c73a2e;--bad-bg:#fdecea;--bad-band:#fadcd8;
   --s0:var(--brand);--s1:#17a2a2;--s2:#8a5cd6;--s3:#d1607f;--s4:#7a8699;
 }
 *{box-sizing:border-box}
@@ -28,8 +28,11 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .head{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:18px}
 .head h2{margin:0;font-size:17px;font-weight:700}
 .head .sub{font-size:13px;color:var(--mute)}
-.note{margin:18px 0 0;font-size:13px;color:var(--mute);max-width:620px}
-.err{margin:8px 0;padding:8px 12px;border-radius:6px;background:var(--bad-bg);color:var(--bad);font-size:13px}
+/* 카드 아래 설명은 위 내용과 선으로 나눈다(배경은 카드와 같다) */
+.note{margin:20px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
+/* 문장마다 줄을 바꾸므로 폭은 제한하지 않는다(좁은 화면에서만 문장 안에서 줄이 바뀐다) */
+.note p{margin:0;word-break:keep-all}
+.err{margin:8px 0;padding:8px 12px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-size:13px}
 .ok-t{color:var(--ok)}.warn-t{color:var(--warn)}.bad-t{color:var(--bad)}.mute-t{color:var(--faint)}
 
 /* 판정 + KPI */
@@ -39,7 +42,10 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .hero .word::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--lv)}
 .hero .foot{margin-top:10px;font-size:13px;color:var(--mute)}
 .hero ul{margin:0;padding:0;list-style:none;font-size:17px;align-self:center}
-.hero li{position:relative;padding-left:20px;margin:3px 0}
+.hero li{position:relative;padding-left:20px;margin:0 0 10px;word-break:keep-all}
+.hero li:last-child{margin-bottom:0}
+.hero li b{display:block;font-weight:600}
+.hero li small{display:block;margin-top:2px;font-size:13px;color:var(--mute)}
 .hero li::before{content:"";position:absolute;left:0;top:.75em;width:10px;height:2px;background:var(--lv)}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
 .kpi{padding:22px 26px}
@@ -59,10 +65,17 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .node .ring{position:absolute;left:0;top:23px;width:17px;height:17px;border-radius:50%;background:#fff;border:3px solid var(--ink);z-index:1}
 .node .seg{position:absolute;left:17px;right:0;top:30px;border-top:3px solid var(--ink)}
 .node .seg.warn{border-top-style:dashed;border-color:var(--warn)}
+.node .seg.expected{border-top-style:dashed;border-color:var(--faint)}
 .node .diff{position:absolute;left:17px;right:0;top:2px;text-align:center;font-size:13px;color:var(--faint)}
 .node .diff.warn{color:var(--warn);font-weight:700}
 .node .n{display:block;margin-top:18px;font-size:13px;color:var(--mute)}
 .node .v{display:block;font-size:22px;font-weight:700}
+.head .ttl{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+.key{display:flex;gap:12px;margin:0;padding:0;list-style:none;font-size:12px;color:var(--mute)}
+.key li{display:flex;align-items:center;gap:5px}
+.key i{display:inline-block;width:18px;border-top:2px solid var(--ink)}
+.key i.warn{border-top-style:dashed;border-color:var(--warn)}
+.key i.expected{border-top-style:dashed;border-color:var(--faint)}
 
 /* CronJob | 차량·디스크 */
 .split{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
@@ -83,13 +96,15 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .bars .b{position:relative;width:100%;background:var(--brand-soft);border-radius:2px 2px 0 0}
 .bars .b.now{background:var(--brand)}
 .bars .b .val{position:absolute;bottom:100%;left:0;right:0;margin-bottom:4px;text-align:center;font-size:12px;color:var(--mute)}
+/* 값 라벨 뒤 흰 바탕이 눈금선을 가린다 */
+.bars .b .val span{background:#fff;padding:0 4px}
 .bars .b.now .val{color:var(--brand);font-weight:700}
 .bars .days{display:flex;gap:10px;padding:6px 6px 0}
 .bars .days span{flex:1;text-align:center;font-size:12px;color:var(--faint)}
 .bars .days .today-l{color:var(--ink);font-weight:700}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mute);margin-bottom:10px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-.stack{display:grid;grid-template-columns:48px minmax(0,1fr) 54px;align-items:center;gap:10px;margin:9px 0;font-size:13px}
+.stack{display:grid;grid-template-columns:48px minmax(0,1fr) 76px;align-items:center;gap:10px;margin:9px 0;font-size:13px}
 .stack .bar{display:flex;height:16px;border-radius:2px;overflow:hidden;background:var(--soft)}
 .stack .t{text-align:right}.stack.today{font-weight:700}
 .c0{background:var(--s0)}.c1{background:var(--s1)}.c2{background:var(--s2)}.c3{background:var(--s3)}.c4{background:var(--s4)}
@@ -104,8 +119,11 @@ details[open] summary{margin-bottom:8px}
 .stats .l{font-size:13px;color:var(--mute)}
 .stats .v{display:block;font-size:28px;font-weight:800;letter-spacing:-.01em}
 .stats .v i{font-style:normal;font-size:13px;font-weight:500;color:var(--mute);margin-left:3px}
-.callout{margin-top:20px;padding:11px 16px;border-left:3px solid var(--warn);background:var(--warn-bg);font-size:14px}
-.callout b{color:var(--warn)}
+.callout{margin-top:20px;padding:11px 16px;border-left:3px solid #c3c8d0;background:#f4f6f8;font-size:14px}
+.callout b{margin-left:2px}
+.callout ul{margin:0;padding:0;list-style:none;font-size:13px}
+.callout li{margin:0 0 6px;word-break:keep-all}.callout li:last-child{margin-bottom:0}
+.callout li small{display:block;font-size:12px;color:var(--faint)}
 .disk-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
 .disk-head h2{margin:0;font-size:17px}
 .disk-head .big{margin:0;font-size:30px}
@@ -113,7 +131,7 @@ svg.chart{width:100%;height:auto;display:block;overflow:visible;margin-top:8px}
 svg.chart text{font:11px "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;fill:var(--faint)}
 svg.chart .grid{stroke:var(--line)}
 svg.chart .axis{stroke:var(--ink);stroke-width:1.2}
-svg.chart .band{fill:var(--warn-band)}
+svg.chart .band-warn{fill:var(--warn-band)}svg.chart .band-bad{fill:var(--bad-band);fill-opacity:.5}
 svg.chart .ref-warn{stroke:var(--warn);stroke-width:1.4}
 svg.chart .ref-bad{stroke:var(--bad);stroke-width:1.4}
 svg.chart .txt-warn{fill:var(--warn);font-weight:600}svg.chart .txt-bad{fill:var(--bad);font-weight:600}
@@ -136,6 +154,14 @@ svg.chart.disk-wide{display:none}
 .summary{margin:0 0 14px;font-size:15px}
 .tw{border:1px solid var(--line);border-radius:6px;overflow-x:auto}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
+/* microtrip 표 두 개는 열 폭을 고정해 위아래로 맞춘다. 남는 폭은 마지막 빈 열이 차지한다 */
+.tbl.gap{table-layout:fixed}
+.tbl.gap th{white-space:normal;word-break:keep-all;vertical-align:bottom}
+.tbl.gap col.id{width:240px}.tbl.gap col.c{width:110px}
+.tbl.gap th,.tbl.gap td{padding-left:10px;padding-right:10px}
+.tbl.gap td:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbl.gap td .dot{white-space:nowrap;font-size:12px}
+.tbl.gap td span{white-space:nowrap}
 .tbl th{background:var(--soft);font-size:12px;font-weight:500;color:var(--mute);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl td{padding:12px 14px;border-bottom:1px solid var(--line)}
 .tbl tr:last-child td{border-bottom:0}
@@ -170,6 +196,7 @@ footer{font-size:12px;color:var(--faint)}
   .node .ring{top:2px}
   .node .seg{left:7px;right:auto;top:19px;bottom:0;border-top:0;border-left:3px solid var(--ink)}
   .node .seg.warn{border-left-style:dashed;border-color:var(--warn)}
+  .node .seg.expected{border-left-style:dashed;border-color:var(--faint)}
   .node .diff{position:static;display:inline-block;margin-left:8px;font-size:12px}
   .node .n{display:inline;margin:0}
   .stats .v{font-size:24px}
@@ -177,6 +204,8 @@ footer{font-size:12px;color:var(--faint)}
   .tbl th,.tbl td{padding:8px 6px}
   .tbl th{white-space:normal;word-break:keep-all;vertical-align:bottom}
   .tbl td small{display:block;margin:0}
+  .tbl.gap{table-layout:auto}.tbl.gap col.id,.tbl.gap col.c{width:auto}.tbl.gap .fill{display:none}
+  .tbl.gap td:first-child{white-space:normal}
   .tbl td small,.tbl td .dot{white-space:nowrap}
 }
 </style>
@@ -186,6 +215,7 @@ footer{font-size:12px;color:var(--faint)}
 {% macro big(value, unit) %}<span class="big">{{ value }}<i>{{ unit }}</i></span>{% endmacro %}
 {% macro change(c) %}<div class="chg">{% if c.pill %}<b class="{{ c.dir }}">{{ c.pill }}</b>{% endif %}{{ c.text }}</div>{% endmacro %}
 {% macro head(title, sub) %}<div class="head"><h2>{{ title }}</h2>{% if caller %}{{ caller() }}{% elif sub %}<span class="sub">{{ sub }}</span>{% endif %}</div>{% endmacro %}
+{% macro gap_cols() %}<colgroup><col class="id"><col class="c"><col class="c"><col class="c"><col class="c"><col></colgroup>{% endmacro %}
 {% macro lane(items) %}
 <div class="lane" style="--n:{{ items | length - 1 }}">
 {% for x in items %}
@@ -213,7 +243,7 @@ footer{font-size:12px;color:var(--faint)}
       <div class="word" role="status">{{ verdict }}</div>
       <div class="foot">{{ pipeline_foot }}</div>
     </div>
-    <ul>{% for r in verdict_reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+    <ul>{% for title, effect in verdict_reasons %}<li><b>{{ title }}</b><small>{{ effect }}</small></li>{% endfor %}</ul>
   </div>
   <div class="kpis">
   {% for k in [run, loss, disk] %}
@@ -228,13 +258,16 @@ footer{font-size:12px;color:var(--faint)}
 
 <!-- 구간별 처리량 -->
 <div class="card"><div class="sec">
-  {{ head('구간별 처리량', 'KST 하루 합계, 이전 단계 대비 증감') }}
+  <div class="head">
+    <div class="ttl"><h2>구간별 처리량</h2>
+      <ul class="key"><li><i></i>변동 없음</li><li><i class="warn"></i>감소</li><li><i class="expected"></i>중복 제외</li></ul></div>
+  </div>
   <div class="lane-t">레코드 (microtrip + trip 요약)</div>
   {{ lane(record_flow) }}
   <div class="lane-t">파일</div>
   {{ lane(file_flow) }}
   {% for e in t.errors %}<p class="err">조회 실패: {{ e }}</p>{% endfor %}
-  <p class="note">CloudWatch는 KST 하루 합계, DB는 그날 수집 시각의 microtrip 행({{ num(t.db_microtrips) }})과 그날 받은 trip 요약({{ num(t.db_trip_summaries) }})의 합이다. 중복으로 다시 들어온 레코드는 DB에서 한 번만 센다.</p>
+  <div class="note"><p>CloudWatch는 KST 하루 동안 받은 건수다.<br>DB는 그날 받은 파일을 새벽 배치가 적재하며 새로 저장한 microtrip 행({{ num(t.db_microtrips) }})과 trip 요약({{ num(t.db_trip_summaries) }})의 합이다.<br>이미 저장된 레코드가 다시 들어오면 건너뛰므로 그만큼 적게 나온다.</p></div>
 </div></div>
 
 <!-- CronJob | 차량·점수 + DB 디스크 -->
@@ -252,7 +285,7 @@ footer{font-size:12px;color:var(--faint)}
       {% for tk in c.ticks %}<div class="tick" style="bottom:{{ tk.pct }}%"><span>{{ tk.label }}</span></div>{% endfor %}
       <div class="cols">
       {% for b in c.bars %}
-        <div class="colm"><div class="b {{ 'now' if b.today else 'past' }}" style="height:{{ b.pct }}%" title="{{ b.day }} {{ b.time }}"><span class="val">{{ b.time }}</span></div></div>
+        <div class="colm"><div class="b {{ 'now' if b.today else 'past' }}" style="height:{{ b.pct }}%" title="{{ b.day }} {{ b.time }}"><span class="val"><span>{{ b.time }}</span></span></div></div>
       {% endfor %}
       </div>
     </div>
@@ -267,7 +300,7 @@ footer{font-size:12px;color:var(--faint)}
   <div class="stack {{ 'today' if r.today else '' }}">
     <span class="d">{{ r.day }}</span>
     <div class="bar">{% for x in r.segments %}<span class="c{{ x.color }}" style="width:{{ x.w }}%" title="{{ x.name }} {{ x.time }}"></span>{% endfor %}</div>
-    <span class="t">{{ duration(r.total) }}</span>
+    <span class="t">{{ bar_time(r.total) }}</span>
   </div>
   {% endfor %}
   {% endif %}
@@ -286,7 +319,7 @@ footer{font-size:12px;color:var(--faint)}
       <thead><tr><th>날짜</th>{% for name in step_names %}<th class="r">{{ name }}</th>{% endfor %}<th class="r">합계</th></tr></thead>
       <tbody>
       {% for day_, row in history %}
-        <tr class="{{ 'today' if day_ == day_short else '' }}"><td>{{ day_ }}</td>{% for name in step_names %}<td class="r">{{ duration(row[name]) }}</td>{% endfor %}<td class="r">{{ duration(row_total(row)) }}</td></tr>
+        <tr class="{{ 'today' if day_ == day_short else '' }}"><td>{{ day_ }}</td>{% for name in step_names %}<td class="r">{{ table_time(row[name]) }}</td>{% endfor %}<td class="r">{{ table_time(row_total(row)) }}</td></tr>
       {% endfor %}
       </tbody>
     </table></div>
@@ -294,14 +327,23 @@ footer{font-size:12px;color:var(--faint)}
 </div>
 <div class="right">
   <div class="sec">
-    {{ head('차량과 점수 계산', day_short ~ ' 기준') }}
+    {{ head('수집 및 점수 산출', '') }}
     <div class="stats">
-      <div><span class="l">데이터가 들어온 차량</span><span class="v num">{{ num(v.vehicles) }}<i>대</i></span></div>
-      <div><span class="l">그날 데이터가 있는 trip</span><span class="v num">{{ num(v.trips) }}<i>건</i></span></div>
-      <div><span class="l">점수 계산한 trip</span><span class="v num">{{ num(s.scored_trips) }}<i>건</i></span></div>
-      <div><span class="l">점수 리포트가 나간 차량</span><span class="v num">{{ num(s.reported_vehicles) }}<i>대</i></span></div>
+      <div><span class="l">수집 차량</span><span class="v num">{{ num(v.vehicles) }}<i>대</i></span></div>
+      <div><span class="l">수집 trip</span><span class="v num">{{ num(v.trips) }}<i>건</i></span></div>
+      <div><span class="l">점수 산출 trip</span><span class="v num">{{ num(s.scored_trips) }}<i>건</i></span></div>
+      <div><span class="l">리포트 발송 차량</span><span class="v num">{{ num(s.reported_vehicles) }}<i>대</i></span></div>
     </div>
-    <div class="callout">점수 대기 trip <b>{{ num(s.waiting_trips) }}건</b>, 대부분 24시간 대기 중</div>
+    <div class="callout">
+      {% if s.overdue_trips is not none %}
+      <ul>
+        <li>24시간 대기 중 <b>{{ num(s.settling_trips) }}건</b><small>마지막 적재 후 24시간이 지나면 다음 새벽 배치에서 점수 산출</small></li>
+        <li>대기 초과 (점수 미산출) <b{% if s.overdue_trips %} class="warn-t"{% endif %}>{{ num(s.overdue_trips) }}건</b><small>오늘 새벽 배치 기준 24시간이 지났는데 점수가 없는 trip</small></li>
+      </ul>
+      {% else %}
+      <div>점수 대기 trip <b>{{ num(s.waiting_trips) }}건</b></div>
+      {% endif %}
+    </div>
     {% if v.error %}<p class="err">차량 조회 실패: {{ v.error }}</p>{% endif %}
     {% if s.error %}<p class="err">점수 조회: {{ s.error }}</p>{% endif %}
   </div>
@@ -312,8 +354,9 @@ footer{font-size:12px;color:var(--faint)}
     {% set ref_labels = c.lines | map(attribute='label') | list %}
     {% set last = c.points | last %}
     <svg class="chart disk-{{ kind }}" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="최근 7일 데이터 볼륨 사용률">
-      {# 80% 위는 주의 구간으로 칠한다 #}
-      <rect class="band" x="{{ c.left }}" y="{{ c.top }}" width="{{ c.right - c.left }}" height="{{ c.lines[0].y - c.top }}"/>
+      {# 80~85%는 연한 주황, 85% 위는 연한 빨강 #}
+      <rect class="band-bad" x="{{ c.left }}" y="{{ c.top }}" width="{{ c.right - c.left }}" height="{{ c.lines[1].y - c.top }}"/>
+      <rect class="band-warn" x="{{ c.left }}" y="{{ c.lines[1].y }}" width="{{ c.right - c.left }}" height="{{ c.lines[0].y - c.lines[1].y }}"/>
       {% for tk in c.ticks %}
       {% if tk.label not in ref_labels %}
       <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ tk.y }}" y2="{{ tk.y }}"/>
@@ -343,10 +386,10 @@ footer{font-size:12px;color:var(--faint)}
     {% endfor %}
     <div class="kv">
       <span>WAL <b>{{ pct(d.wal_pct, 0) }}</b></span>
-      {% if disk_change is not none %}<span>전날 대비 <b>{{ '▲ ' if disk_change > 0 else ('▼ ' if disk_change < 0 else '') }}{{ '%.0f' % (disk_change | abs) }}%p</b></span>{% endif %}
+      {% if disk_change is not none %}<span>전일 대비 <b>{{ '▲ ' if disk_change > 0 else ('▼ ' if disk_change < 0 else '') }}{{ '%.0f' % (disk_change | abs) }}%p</b></span>{% endif %}
       <span>리포트 생성 시각(매일 09:00) 기준</span>
     </div>
-    <p class="note">복제본 중 가장 많이 찬 볼륨 기준. {{ '%.0f' % disk_warn }}%를 넘으면 주황색, {{ '%.0f' % disk_alarm }}%를 넘으면 PVC 알람이 울린다.</p>
+    <div class="note"><p>복제본 중 가장 많이 찬 볼륨 기준.<br>{{ '%.0f' % disk_warn }}%를 넘으면 주황색, {{ '%.0f' % disk_alarm }}%를 넘으면 PVC 알람이 울린다.</p></div>
     {% endif %}
   </div>
 </div>
@@ -359,9 +402,10 @@ footer{font-size:12px;color:var(--faint)}
   {% if m.checked is not none %}
   <p class="summary">검사 {{ num(m.checked) }}건 중 유실 <b>{{ m.gap_count }}건 ({{ pct(m.gap_pct) }})</b>{% if m.gap_count %}, 최대 공백 {{ '%.0f' % m.max_gap_s }}초{% endif %}, 판정 불가(UNVERIFIABLE) {{ num(m.unverifiable) }}건</p>
   {% if m.gap_trips %}
-  <div class="tw"><table class="tbl">
-    <thead><tr><th>trip id</th><th class="r">tid</th><th class="r">빈 구간</th><th class="r">최대 공백</th><th>상태</th></tr></thead>
-    <tbody>{% for x in m.gap_trips %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="r">{{ x.tid }}</td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '%.0f' % (x.max_gap_ms / 1000) }}초</td><td><span class="dot {{ badge(x.status) }}-t">{{ x.status }}</span></td></tr>{% endfor %}</tbody>
+  <div class="tw"><table class="tbl gap">
+    {{ gap_cols() }}
+    <thead><tr><th>trip id</th><th class="r">tid</th><th class="r">공백 구간</th><th class="r">최대 공백</th><th>상태</th><th class="fill"></th></tr></thead>
+    <tbody>{% for x in m.gap_trips %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="r">{{ x.tid }}</td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '%.0f' % (x.max_gap_ms / 1000) }}초</td><td><span class="dot {{ badge(x.status) }}-t">{{ x.status }}</span></td><td class="fill"></td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
   {% endif %}
@@ -371,13 +415,14 @@ footer{font-size:12px;color:var(--faint)}
   {% elif not m.previous %}
   <h3 class="sub-h">전날 유실 해결 여부 <span>· {{ prev_short }}에는 유실 trip이 없었다</span></h3>
   {% else %}
-  <h3 class="sub-h">전날 유실 해결 여부 <span>· {{ prev_short }} 유실 {{ m.previous|length }}건 중 해결 {{ solved }}건, 남음 {{ m.previous|length - solved }}건</span></h3>
-  <div class="tw"><table class="tbl">
-    <thead><tr><th>trip id</th><th class="r">그때 빈 구간</th><th class="r">지금 빈 구간</th><th>지금 상태</th><th>결과</th></tr></thead>
-    <tbody>{% for x in m.previous %}{% set result = '해결' if x.resolved else '남음' %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '-' if x.now_gap_count is none else x.now_gap_count }}</td><td>{% if x.now_status %}<span class="dot {{ badge(x.now_status) }}-t">{{ x.now_status }}</span>{% else %}-{% endif %}</td><td><span class="{{ badge(result) }}-t">{{ result }}</span></td></tr>{% endfor %}</tbody>
+  <h3 class="sub-h">전날 유실 해결 여부 <span>· {{ prev_short }} 유실 {{ m.previous|length }}건 중 해결 {{ solved }}건, 미해결 {{ m.previous|length - solved }}건</span></h3>
+  <div class="tw"><table class="tbl gap">
+    {{ gap_cols() }}
+    <thead><tr><th>trip id</th><th class="r">최초 공백 구간</th><th class="r">재검사 공백 구간</th><th>지금 상태</th><th>결과</th><th class="fill"></th></tr></thead>
+    <tbody>{% for x in m.previous %}{% set result = '해결' if x.resolved else '미해결' %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '-' if x.now_gap_count is none else x.now_gap_count }}</td><td>{% if x.now_status %}<span class="dot {{ badge(x.now_status) }}-t">{{ x.now_status }}</span>{% else %}-{% endif %}</td><td><span class="{{ badge(result) }}-t">{{ result }}</span></td><td class="fill"></td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
-  <p class="note">trip보다 microtrip이 늦게 도착하면 유실로 잡혔다가 다음 날 재검사에서 해결된다(MISMATCHED → VERIFIED).</p>
+  <div class="note"><p>trip id는 DB의 trip 번호, tid는 단말기가 매긴 운행 번호다.<br>trip보다 microtrip이 늦게 도착하면 유실로 잡혔다가 다음 날 재검사에서 해결된다(MISMATCHED → VERIFIED).</p></div>
 </div></div>
 
 <footer>DangUBI_Report. 같은 날짜를 다시 만들려면 README의 수동 실행을 참고한다.</footer>

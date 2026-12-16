@@ -82,7 +82,7 @@ def summary_sentences(report: Report) -> list[str]:
     gap = diff(t.firehose_incoming, t.db_records)
     if gap is not None:
         count, ratio = gap
-        out.append(f"Firehose로 보낸 레코드 대비 DB 적재는 {signed(count, 0)}건({signed(ratio)}%)입니다.")
+        out.append(f"Firehose로 보낸 레코드 대비 DB 저장은 {signed(count, 0)}건({signed(ratio)}%)입니다.")
 
     if m.checked is not None:
         if m.gap_count:
@@ -117,45 +117,83 @@ def summary_sentences(report: Report) -> list[str]:
 
 PIPELINE_DOWN = ("FAILED", "STOPPED", "ABANDONED", "NOT_RUN")
 
+# 판정 이유: (무슨 일인지, 그래서 어떤지). 보는 사람이 내부 이름을 몰라도 영향을 알 수 있게 쓴다.
+Reason = tuple[str, str]
 
-def verdict(report: Report) -> tuple[str, str, list[str]]:
-    """HTML 판정 배너. (ok|warn|bad, 판정, 이유).
+# 새벽 배치가 멈춘 단계별 영향
+_STEP_EFFECT = {
+    "reconcile": "S3에서 빠진 파일을 다시 가져오지 못했다. 적재는 Swift에 있는 파일로 진행된다",
+    "ingest": "그날 데이터가 DB에 다 들어가지 않았을 수 있다",
+    "microtrip-check": "유실 검사를 못 해 점수가 24시간 대기 뒤에 매겨진다",
+    "score": "그날 점수가 계산되지 않았다",
+    "purge": "오래된 microtrip이 지워지지 않아 디스크를 더 쓴다",
+}
+_PIPELINE_WORD = {"FAILED": "실패", "STOPPED": "중지", "ABANDONED": "건너뜀", "NOT_RUN": "실행되지 않음"}
+
+
+def _pipeline_reason(report: Report) -> Reason:
+    p = report.pipeline
+    if p.status == "NOT_RUN":
+        return "새벽 배치가 실행되지 않음", "그날 데이터 적재와 점수 계산이 모두 빠졌다"
+    step = failed_step(report)
+    word = _PIPELINE_WORD.get(p.status, STATUS_WORD.get(p.status, p.status))
+    if step is None:
+        return f"새벽 배치 {word}", "어느 단계에서 멈췄는지 기록이 없다. 배치 로그를 확인한다"
+    return f"새벽 배치가 {step} 단계에서 {word}", _STEP_EFFECT.get(step, "뒤 단계가 돌지 않았을 수 있다")
+
+
+def verdict(report: Report) -> tuple[str, str, list[Reason]]:
+    """HTML 판정 배너. (ok|warn|bad, 판정, 이유 목록). 이유는 (무슨 일인지, 그래서 어떤지)다.
 
     장애: daily-pipeline이 실패·중지했거나 실행 기록이 없다.
-    주의: microtrip 유실 1건 이상, 전날 유실 미해결, DB 적재가 Firehose보다 적음, DB 디스크 80% 이상,
+    주의: microtrip 유실 1건 이상, 전날 유실 미해결, 점수 미산출(대기 초과) trip, DB 디스크 80% 이상,
           아직 실행 중, 판정에 쓰는 값을 읽지 못함.
     HTML KPI 카드가 주황·빨강이면 그 이유가 여기에도 반드시 들어간다(카드 색과 배너가 어긋나지 않게).
     점수 대기 trip은 24시간 대기 때문에 평소에도 있어서 판정에 넣지 않는다.
+    DB 저장이 Firehose보다 적은 것도 넣지 않는다. 차이는 이미 저장된 레코드를 건너뛴 것이라 평소에도 생긴다.
     """
-    p, t, m, d = report.pipeline, report.throughput, report.microtrip, report.disk
-    bad: list[str] = []
-    warn: list[str] = []
+    p, m, d, s = report.pipeline, report.microtrip, report.disk, report.score
+    unread = "리포트를 만들 때 조회에 실패해 판단을 보류했다"
+    bad: list[Reason] = []
+    warn: list[Reason] = []
     if p.error:
-        warn.append("CronJob 상태 확인 못 함")
+        warn.append(("새벽 배치 상태를 읽지 못함", unread))
     elif p.status in PIPELINE_DOWN:
-        step = failed_step(report)
-        bad.append(f"daily-pipeline {STATUS_WORD.get(p.status, p.status)}" + (f" ({step} 단계)" if step else ""))
+        bad.append(_pipeline_reason(report))
     elif p.status != "COMPLETED":
-        warn.append(f"daily-pipeline {STATUS_WORD.get(p.status, p.status)}")
+        warn.append(("새벽 배치가 아직 끝나지 않음", "리포트를 만든 시각까지 진행 중이라 아래 숫자가 늘 수 있다"))
     if m.error:
-        warn.append("microtrip 유실 확인 못 함")
+        warn.append(("microtrip 유실 검사 결과를 읽지 못함", unread))
     elif m.gap_count:
-        warn.append(f"microtrip 유실 {m.gap_count}건")
+        warn.append(
+            (
+                f"trip {m.gap_count}건에서 주행 기록 일부 유실",
+                "늦게 도착한 기록이면 다음 날 재검사에서 해결된다",
+            )
+        )
     left = sum(1 for x in (m.previous or []) if not x.resolved)
     if left:
-        warn.append(f"전날 유실 {left}건 미해결")
-    gap = diff(t.firehose_incoming, t.db_records)
-    if gap is not None and gap[0] < 0:
-        warn.append(f"DB 적재 {gap[0]:,}건")
+        warn.append((f"전날 유실 {left}건 미해결", "재검사에서도 공백 구간이 남아 확인이 필요하다"))
+    if s.overdue_trips:
+        warn.append(
+            (
+                f"대기 초과 trip {s.overdue_trips}건 점수 미산출",
+                "오늘 새벽 배치 시점에 적재 후 24시간이 지났는데 점수가 매겨지지 않았다. 점수 단계 로그를 확인한다",
+            )
+        )
     if d.error:
-        warn.append("DB 디스크 확인 못 함")
+        warn.append(("DB 디스크 사용량을 읽지 못함", unread))
     elif d.data_pct is not None and d.data_pct >= DISK_WARN_PCT:
-        warn.append(f"DB 디스크 {d.data_pct:.0f}%")
+        if d.data_pct >= DISK_ALARM_PCT:
+            effect = f"PVC 알람 기준({DISK_ALARM_PCT:.0f}%)을 넘었다. 볼륨을 늘리거나 정리한다"
+        else:
+            effect = f"{DISK_ALARM_PCT:.0f}%를 넘으면 PVC 알람이 울린다"
+        warn.append((f"DB 디스크 {d.data_pct:.0f}% 사용", effect))
     if bad:
         return "bad", "장애", bad + warn
     if warn:
         return "warn", "주의", warn
-    return "ok", "정상", ["모든 단계 정상 완료"]
+    return "ok", "정상", [("모든 단계 정상 완료", "새벽 배치, 유실 검사, 점수 산출, 디스크 모두 이상 없다")]
 
 
 def _cronjob_line(report: Report) -> str:

@@ -47,8 +47,8 @@ class Throughput:
     lambda_invoked: int | None = None  # 전처리 Lambda 호출
     firehose_incoming: int | None = None  # Lambda가 Firehose로 보낸 레코드
     firehose_to_s3: int | None = None  # Firehose가 S3에 쓴 레코드
-    db_microtrips: int | None = None  # 그날 수집 시각의 microtrip 행
-    db_trip_summaries: int | None = None  # 그날 받은 trip 요약(ty=3)
+    db_microtrips: int | None = None  # 그 날짜 파일 적재 때 새로 넣은 microtrip 행
+    db_trip_summaries: int | None = None  # 그 날짜 파일 적재 때 받은 trip 요약(ty=3)
     # 파일 흐름
     s3_files: int | None = None
     sqs_sent: int | None = None
@@ -115,7 +115,17 @@ class Microtrip:
 class Score:
     scored_trips: int | None = None
     reported_vehicles: int | None = None
-    waiting_trips: int | None = None
+    waiting_trips: int | None = None  # 종료됐지만 점수가 없는 trip 전체
+    # 그중 그날 점수 단계가 돌 때 이미 적재 후 24시간이 지나 있었는데도 점수가 없는 trip. 점수 단계가 안 돌았으면 None
+    overdue_trips: int | None = None
+
+    @property
+    def settling_trips(self) -> int | None:
+        """24시간 대기 중(정상)인 trip."""
+        if self.waiting_trips is None or self.overdue_trips is None:
+            return None
+        return self.waiting_trips - self.overdue_trips
+
     error: str | None = None
 
 

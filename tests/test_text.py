@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 
 from dangubi_report import html, text
 from dangubi_report.dates import KST, day_window, default_target, utc_naive
-from dangubi_report.model import Disk, Microtrip, Pipeline, Step
+from dangubi_report.model import Disk, Microtrip, Pipeline, Score, Step
 
 from sample import DAY, report
 
@@ -41,7 +41,10 @@ def test_failed_pipeline_and_disk_warning():
         disk=Disk(data_pct=83.0, data_pct_prev=82.0, wal_pct=30.0),
     )
     assert "- CronJob : ❌ 실패 (ingest 단계)" in text.message(r)
-    assert text.verdict(r)[2][0] == "daily-pipeline 실패 (ingest 단계)"
+    assert text.verdict(r)[2][0] == (
+        "새벽 배치가 ingest 단계에서 실패",
+        "그날 데이터가 DB에 다 들어가지 않았을 수 있다",
+    )
 
 
 def test_summary_sentences():
@@ -113,25 +116,27 @@ def test_verdict_levels():
     assert text.verdict(report()) == (
         "warn",
         "주의",
-        ["microtrip 유실 2건", "전날 유실 1건 미해결", "DB 적재 -351건"],
+        [
+            ("trip 2건에서 주행 기록 일부 유실", "늦게 도착한 기록이면 다음 날 재검사에서 해결된다"),
+            ("전날 유실 1건 미해결", "재검사에서도 공백 구간이 남아 확인이 필요하다"),
+        ],
     )
-    base = report()
-    base.throughput.db_microtrips += 351
-    ok = report(microtrip=Microtrip(checked=100, gap_trips=[]), throughput=base.throughput)
-    assert text.verdict(ok) == ("ok", "정상", ["모든 단계 정상 완료"])
+    # DB 저장이 Firehose보다 적어도(sample -351) 판정에는 넣지 않는다
+    ok = report(microtrip=Microtrip(checked=100, gap_trips=[]))
+    assert text.verdict(ok)[:2] == ("ok", "정상")
     down = report(
         pipeline=Pipeline(status="FAILED", steps=[Step("reconcile", "COMPLETED"), Step("ingest", "FAILED")]),
         disk=Disk(data_pct=86.0),
     )
     level, name, reasons = text.verdict(down)
     assert (level, name) == ("bad", "장애")
-    assert reasons == [
-        "daily-pipeline 실패 (ingest 단계)",
-        "microtrip 유실 2건",
+    assert [title for title, _ in reasons] == [
+        "새벽 배치가 ingest 단계에서 실패",
+        "trip 2건에서 주행 기록 일부 유실",
         "전날 유실 1건 미해결",
-        "DB 적재 -351건",
-        "DB 디스크 86%",
+        "DB 디스크 86% 사용",
     ]
+    assert reasons[-1][1] == "PVC 알람 기준(85%)을 넘었다. 볼륨을 늘리거나 정리한다"
     assert text.verdict(report(pipeline=Pipeline(status="NOT_RUN")))[0] == "bad"
 
 
@@ -142,11 +147,19 @@ def test_html_charts_come_from_data():
     assert "11분</span>" not in page
     # 처리량 흐름: Firehose → S3 0, S3 → DB -351(주황 점선)
     assert '<span class="diff mute">0</span>' in page
-    assert '<span class="seg warn"></span><span class="diff warn">-351</span>' in page
+    # S3 → DB -351은 적재 완료·파일 수 일치라 중복 제외(회색 점선)
+    assert '<span class="seg expected"></span><span class="diff expected">중복 제외 -351</span>' in page
+    # 적재 단계가 실패했으면 같은 차이도 실제 손실일 수 있어 주황
+    failed = report(pipeline=Pipeline(status="FAILED", steps=[Step("ingest", "FAILED")]))
+    assert '<span class="seg warn"></span><span class="diff warn">-351</span>' in html.render(failed)
+    # Swift 파일이 S3보다 적어도 주황
+    short_files = report()
+    short_files.throughput.swift_files -= 1
+    assert '<span class="diff warn">-351</span>' in html.render(short_files)
     # 큰 숫자와 단위, 전날 대비 방향 색(줄면 초록)
     assert "적재율" not in page
     assert '<span class="big">11<i>분</i></span>' in page
-    assert '<div class="chg"><b class="down">▼ 10초</b>전날 대비</div>' in page
+    assert '<div class="chg"><b class="down">▼ 10초</b>전일 대비</div>' in page
     # 오늘 행 강조, 단계 배지
     assert '<tr class="today"><td>12/14</td>' in page
     assert "12/14 단계 5개 모두 성공" in page and "reconcile 성공" not in page
@@ -166,11 +179,14 @@ def test_html_charts_come_from_data():
     assert [p["level"] for p in hot["points"]] == ["ok", "warn", "bad"]
 
     totals = html._total_chart(report())
-    # 최대 11:45 → 3분 간격 0~12분
+    # 최대 11:45 → 3분 간격 0~12분, 위끝 13분 자리에는 선을 긋지 않는다
     assert [t["label"] for t in totals["ticks"]] == ["0", "3분", "6분", "9분", "12분"]
     today = totals["bars"][-1]
-    assert today["today"] and today["pct"] == round(100 * (10 * 60 + 45) / (12 * 60), 1)  # 10:45 / 12분
-    assert totals["focus"]["text"] == "10:45 · ▼ 10초"
+    # 위끝은 11:45의 1.1배를 분 단위로 올린 13분
+    assert today["today"] and today["pct"] == round(100 * (10 * 60 + 45) / (13 * 60), 1)
+    assert today["time"] == "10분 45초"
+    assert totals["focus"]["text"] == "10분 45초 · ▼ 10초"
+    assert html.table_time(645) == "10m 45s" and html.table_time(3700) == "1h 1m 40s" and html.table_time(45) == "45s"
 
 
 def test_kpi_cards():
@@ -178,7 +194,22 @@ def test_kpi_cards():
     assert (run["value"], run["unit"], run["change"]) == (
         "11",
         "분",
-        {"pill": "▼ 10초", "text": "전날 대비", "dir": "down"},
+        {"pill": "▼ 10초", "text": "전일 대비", "dir": "down"},
     )
-    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전날과 같음", "dir": None})
+    assert (loss["value"], loss["change"]) == ("2", {"pill": None, "text": "전일 동일", "dir": None})
     assert (disk["value"], disk["change"]["pill"], disk["level"]) == ("78", "▲ 1%p", "ok")
+
+
+def test_waiting_trips_split():
+    page = html.render(report())
+    assert "24시간 대기 중 <b>69건</b>" in page and "대기 초과 (점수 미산출) <b>0건</b>" in page
+    assert "점수 대기 trip" not in page
+    late = report(score=Score(scored_trips=10, reported_vehicles=5, waiting_trips=69, overdue_trips=4))
+    assert late.score.settling_trips == 65
+    assert '대기 초과 (점수 미산출) <b class="warn-t">4건</b>' in html.render(late)
+    # 대기 초과는 판정 이유에도 들어간다
+    level, _, reasons = text.verdict(late)
+    assert level == "warn" and reasons[-1][0] == "대기 초과 trip 4건 점수 미산출"
+    # 점수 단계가 안 돌았으면 나누지 않고 합계만 보인다
+    unsplit = html.render(report(score=Score(waiting_trips=69)))
+    assert "24시간 대기 중" not in unsplit and "점수 대기 trip <b>69건</b>" in unsplit

@@ -124,15 +124,50 @@ def _step_window(conn: psycopg.Connection, day: date, step_name: str) -> tuple[d
     return (utc_naive(from_batch(row[0])) - timedelta(seconds=1), utc_naive(from_batch(row[1])) + timedelta(seconds=1))
 
 
-def db_throughput(conn: psycopg.Connection, day: date) -> tuple[int, int]:
-    """그날(KST) 수집 시각의 microtrip 행 수와, 그날 받은 trip 요약(ty=3) 수."""
-    start, end = (utc_naive(v) for v in day_window(day))
-    microtrips = conn.execute(
-        "SELECT count(*) FROM trip_microtrip WHERE collected_at >= %s AND collected_at < %s", (start, end)
-    ).fetchone()[0]
-    summaries = conn.execute(
-        "SELECT count(*) FROM trip WHERE trip_received_at >= %s AND trip_received_at < %s", (start, end)
-    ).fetchone()[0]
+def _ingest_windows(conn: psycopg.Connection, day: date) -> list[tuple[datetime, datetime]]:
+    """그 날짜 dailyJob의 ingestFileStep이 돈 구간들(UTC, 시간대 없음).
+
+    실패 뒤 같은 날짜로 다시 띄우면 이어서 적재하므로, 끝난 실행은 상태와 상관없이 모두 넣는다(chunk마다 커밋된다).
+    """
+    executions = _executions(conn, day)
+    if not executions:
+        return []
+    rows = conn.execute(
+        """
+        SELECT start_time, end_time
+        FROM batch_step_execution
+        WHERE job_execution_id = ANY(%s) AND step_name = 'ingestFileStep' AND end_time IS NOT NULL
+        ORDER BY step_execution_id
+        """,
+        ([e[0] for e in executions],),
+    ).fetchall()
+    return [
+        (utc_naive(from_batch(a)) - timedelta(seconds=1), utc_naive(from_batch(b)) + timedelta(seconds=1))
+        for a, b in rows
+    ]
+
+
+def db_throughput(conn: psycopg.Connection, day: date) -> tuple[int | None, int | None]:
+    """그 날짜 파일을 적재한 단계가 DB에 새로 넣은 microtrip 행 수와 trip 요약(ty=3) 수. 적재 전이면 (None, None).
+
+    단말기 시각(collected_at, received_at)으로 하루를 자르지 않는다. 시뮬레이터 시각이 실제와 달라
+    그날 받은 레코드가 단말기 시각으로는 앞뒤 날짜에 찍힌다. 적재 시각으로 세면 위 단계(CloudWatch, 받은 날 기준)와
+    기준이 같아지고, 차이는 중복으로 건너뛴 레코드만 남는다.
+    trip 요약은 행을 새로 넣지 않고 갱신하므로, 그 구간에 적재된(last_ingested_at) trip 중 요약을 받은 것을 센다.
+    """
+    windows = _ingest_windows(conn, day)
+    if not windows:
+        return None, None
+    microtrips = summaries = 0
+    for start, end in windows:
+        microtrips += conn.execute(
+            "SELECT count(*) FROM trip_microtrip WHERE created_at >= %s AND created_at < %s", (start, end)
+        ).fetchone()[0]
+        summaries += conn.execute(
+            "SELECT count(*) FROM trip WHERE trip_received_at IS NOT NULL"
+            " AND last_ingested_at >= %s AND last_ingested_at < %s",
+            (start, end),
+        ).fetchone()[0]
     return microtrips, summaries
 
 
@@ -226,14 +261,19 @@ def score(conn: psycopg.Connection, day: date) -> Score:
     result.reported_vehicles = conn.execute(
         "SELECT count(*) FROM vehicle_score_report WHERE report_date = %s", (day,)
     ).fetchone()[0]
-    # 종료됐지만 아직 점수가 없는 trip: 대부분 settle-delay(24시간)를 기다리는 중이다
-    result.waiting_trips = conn.execute(
-        """
+    # 종료됐지만 아직 점수가 없는 trip
+    waiting = """
         SELECT count(*) FROM trip t
         WHERE t.status = 'COMPLETED'
           AND NOT EXISTS (SELECT 1 FROM trip_score_metric m WHERE m.trip_id = t.id)
-        """
-    ).fetchone()[0]
+    """
+    result.waiting_trips = conn.execute(waiting).fetchone()[0]
+    # 그중 점수 단계가 시작할 때 이미 마지막 적재 후 settle-delay(24시간)가 지나 있던 trip.
+    # 점수 단계는 "시작 시각 - 24시간" 이전에 적재된 trip을 모두 매기므로(CronJob ScoreTripReader), 여기 남으면 빠진 것이다.
+    if window is not None:
+        result.overdue_trips = conn.execute(
+            waiting + " AND t.last_ingested_at <= %s", (window[0] - timedelta(hours=24),)
+        ).fetchone()[0]
     if window is None:
         result.error = "점수 계산이 완료되지 않았습니다"
     return result
