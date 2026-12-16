@@ -332,7 +332,7 @@ footer{font-size:12px;color:var(--faint)}
       <div><span class="l">수집 차량</span><span class="v num">{{ num(v.vehicles) }}<i>대</i></span></div>
       <div><span class="l">수집 trip</span><span class="v num">{{ num(v.trips) }}<i>건</i></span></div>
       <div><span class="l">점수 산출 trip</span><span class="v num">{{ num(s.scored_trips) }}<i>건</i></span></div>
-      <div><span class="l">리포트 발송 차량</span><span class="v num">{{ num(s.reported_vehicles) }}<i>대</i></span></div>
+      <div><span class="l">리포트 생성 차량</span><span class="v num">{{ num(s.reported_vehicles) }}<i>대</i></span></div>
     </div>
     <div class="callout">
       {% if s.overdue_trips is not none %}

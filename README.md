@@ -24,7 +24,7 @@ daily-pipeline Job 파드 (dangubi, 파이프라인 컨테이너 종료 → dail
 | 2. 수집 차량·수집 trip | `trip` | 그 날짜 dailyJob 적재 단계가 돈 동안 새 데이터를 받은(`last_ingested_at`) trip과 그 차량 수 |
 | 3. CronJob 실행 시간 | `batch_step_execution` | 그 날짜(`targetDate`) dailyJob의 단계별 시간, 최근 7일 |
 | 4. microtrip 유실 | `trip_microtrip_check`, `report.microtrip_gap_snapshot` | 그 날짜 dailyJob 검사에서 `gap_count > 0`인 trip(Grafana microtrip 알람과 같은 범위), 전날 유실 trip의 지금 상태 |
-| 5. 점수 산출 | `trip_score_metric`, `vehicle_score_report` | 그 날짜 dailyJob 점수 단계가 돈 동안 만든 지표(점수 산출 trip)와 리포트(발송 차량, `report_date`는 배치를 돌린 날이라 쓰지 않음). 점수 대기 trip은 24시간 대기 중과 대기 초과로 나눈다 |
+| 5. 점수 산출 | `trip_score_metric`, `vehicle_score_report` | 그 날짜 dailyJob 점수 단계가 돈 동안 만든 지표(점수 산출 trip)와 리포트(생성 차량, `report_date`는 배치를 돌린 날이라 쓰지 않음). 점수 대기 trip은 24시간 대기 중과 대기 초과로 나눈다 |
 | 6. DB 디스크 | Prometheus `kubelet_volume_stats_*` | 데이터·WAL 볼륨 사용률(복제본 중 최대), 전날 대비, 최근 7일 |
 
 - 하루는 KST 기준이다. DB 업무 테이블은 UTC, `batch_*` 테이블은 KST로 저장돼 있어 코드에서 맞춘다(`dates.py`).
