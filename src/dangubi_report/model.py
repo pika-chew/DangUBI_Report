@@ -21,10 +21,26 @@ class Step:
 
 
 @dataclass
-class Pipeline:
-    status: str  # COMPLETED, FAILED, STARTED(실행 중), NOT_RUN(실행 기록 없음)
+class Run:
+    """같은 날짜(targetDate)로 띄운 dailyJob 실행 하나. 실패한 뒤 다시 띄우면 실행이 하나 더 생긴다."""
+
+    status: str
     started: datetime | None = None
     ended: datetime | None = None
+
+    @property
+    def seconds(self) -> float | None:
+        if self.started is None or self.ended is None:
+            return None
+        return (self.ended - self.started).total_seconds()
+
+
+@dataclass
+class Pipeline:
+    status: str  # 마지막 실행의 상태. COMPLETED, FAILED, STARTED(실행 중), NOT_RUN(실행 기록 없음)
+    started: datetime | None = None  # 첫 실행 시작
+    ended: datetime | None = None  # 마지막 실행 끝
+    runs: list[Run] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
     # 최근 7일 단계별 실행 시간(초). {날짜: {단계 이름: 초}}
     history: dict[date, dict[str, float | None]] = field(default_factory=dict)
@@ -32,6 +48,10 @@ class Pipeline:
 
     @property
     def seconds(self) -> float | None:
+        """실제로 돈 시간. 다시 띄웠으면 실행마다 걸린 시간을 더한다(실행 사이 쉬는 시간은 빼고)."""
+        if self.runs:
+            parts = [r.seconds for r in self.runs]
+            return None if any(x is None for x in parts) else sum(parts)
         if self.started is None or self.ended is None:
             return None
         return (self.ended - self.started).total_seconds()
@@ -77,6 +97,9 @@ class GapTrip:
     gap_count: int
     max_gap_ms: int
     status: str
+    # trip의 microtrip 수집 구간(단말기 시각, KST)
+    started: datetime | None = None
+    ended: datetime | None = None
     # 전날 목록에서만 쓴다: 지금 상태
     now_gap_count: int | None = None
     now_status: str | None = None

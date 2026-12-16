@@ -45,6 +45,24 @@ def minutes(seconds: float | None) -> str:
     return f"{max(1, round(seconds / 60))}분"
 
 
+def pipeline_span(report: Report) -> str:
+    """daily-pipeline 실행 시각. 다시 띄웠으면 첫 실행과 마지막 실행을 나눠 쓴다.
+
+    03:00–03:11 / 03:00–03:59 실패 · 재실행 11:21–11:38
+    """
+    p = report.pipeline
+
+    def span(started, ended) -> str:
+        return f"{started:%H:%M}–{ended:%H:%M}" if started and ended else (f"{started:%H:%M}–" if started else "-")
+
+    if len(p.runs) > 1:
+        first, last = p.runs[0], p.runs[-1]
+        again = "재실행" if len(p.runs) == 2 else f"재실행 {len(p.runs) - 1}회, 마지막"
+        word = STATUS_WORD.get(first.status, first.status)
+        return f"{span(first.started, first.ended)} {word} · {again} {span(last.started, last.ended)}"
+    return span(p.started, p.ended)
+
+
 def diff(sent: int | None, stored: int | None) -> tuple[int, float] | None:
     """(적재 - 전송, 비율%)"""
     if not sent or stored is None:
@@ -69,7 +87,10 @@ def summary_sentences(report: Report) -> list[str]:
     p, t, m, d = report.pipeline, report.throughput, report.microtrip, report.disk
 
     if p.status == "COMPLETED":
-        out.append(f"daily-pipeline이 {p.started:%H:%M}에 시작해 {minutes(p.seconds)} 만에 끝났습니다.")
+        if len(p.runs) > 1:
+            out.append(f"daily-pipeline이 다시 실행돼 끝났습니다({pipeline_span(report)}, 합계 {minutes(p.seconds)}).")
+        else:
+            out.append(f"daily-pipeline이 {p.started:%H:%M}에 시작해 {minutes(p.seconds)} 만에 끝났습니다.")
     elif p.status == "NOT_RUN":
         out.append("daily-pipeline이 이 날짜로 실행된 기록이 없습니다. 아래 DB 숫자는 비어 있거나 일부일 수 있습니다.")
     elif not p.error:
@@ -201,7 +222,7 @@ def _cronjob_line(report: Report) -> str:
     if p.error:
         return f"⚠️ 확인 못 함 ({p.error})"
     if p.status == "COMPLETED":
-        return f"✅ 성공 ({p.started:%H:%M}–{p.ended:%H:%M}, {minutes(p.seconds)})"
+        return f"✅ 성공 ({pipeline_span(report)}, {minutes(p.seconds)})"
     text = STATUS_TEXT.get(p.status, p.status)
     if p.status == "NOT_RUN":
         return text

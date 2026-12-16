@@ -213,3 +213,74 @@ def test_waiting_trips_split():
     # 점수 단계가 안 돌았으면 나누지 않고 합계만 보인다
     unsplit = html.render(report(score=Score(waiting_trips=69)))
     assert "24시간 대기 중" not in unsplit and "점수 대기 trip <b>69건</b>" in unsplit
+
+
+def test_rerun_span_and_seconds():
+    from dangubi_report.model import Run
+
+    runs = [
+        Run("FAILED", datetime(2026, 12, 16, 3, 0, tzinfo=KST), datetime(2026, 12, 16, 3, 59, tzinfo=KST)),
+        Run("COMPLETED", datetime(2026, 12, 16, 11, 21, tzinfo=KST), datetime(2026, 12, 16, 11, 38, tzinfo=KST)),
+    ]
+    p = Pipeline(status="COMPLETED", started=runs[0].started, ended=runs[1].ended, runs=runs)
+    r = report(pipeline=p)
+    assert text.pipeline_span(r) == "03:00–03:59 실패 · 재실행 11:21–11:38"
+    # 실행 사이 쉬는 시간은 빼고 더한다(59분 + 17분)
+    assert p.seconds == (59 + 17) * 60
+    assert "daily-pipeline 03:00–03:59 실패 · 재실행 11:21–11:38" in html.render(r)
+
+
+def test_wait_for_pipeline(monkeypatch):
+    from datetime import time as clock
+    from datetime import timedelta
+
+    from dangubi_report import __main__ as entry
+
+    start = datetime(2026, 12, 16, 3, 5, tzinfo=KST)
+    clock_now = [start]
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock_now[0] += timedelta(seconds=seconds)
+
+    # 세 번째 확인에서 끝난다
+    answers = iter([False, False, True])
+    monkeypatch.setattr(entry.postgres, "pipeline_finished", lambda conn, day: next(answers))
+    assert entry.wait_for_pipeline(None, DAY, clock(9, 0), now=lambda: clock_now[0], sleep=sleep) is True
+    assert sleeps == [60, 60]
+
+    # 09:00까지 안 끝나면 기다리지 않고 False
+    clock_now[0] = datetime(2026, 12, 16, 8, 59, tzinfo=KST)
+    monkeypatch.setattr(entry.postgres, "pipeline_finished", lambda conn, day: False)
+    assert entry.wait_for_pipeline(None, DAY, clock(9, 0), now=lambda: clock_now[0], sleep=sleep) is False
+
+
+def test_in_windows_joins_runs_with_or():
+    from dangubi_report.sources import postgres
+
+    a, b, c, d = (datetime(2026, 12, 15, h) for h in (18, 19, 2, 3))
+    sql, params = postgres._in_windows("created_at", [(a, b), (c, d)])
+    assert sql == "((created_at BETWEEN %s AND %s) OR (created_at BETWEEN %s AND %s))"
+    assert params == [a, b, c, d]
+
+
+def test_gap_trip_time_column():
+    page = html.render(report())
+    assert "<th>시간 (12/14 KST)</th>" in page
+    assert '<td class="tm">12:23:00 ~ 12:59:00</td>' in page
+    # 시각이 없으면 "-", 대상 날짜와 다른 날은 날짜를 붙인다
+    from dangubi_report.model import GapTrip
+
+    other = GapTrip(
+        1,
+        "v",
+        1,
+        1,
+        1000,
+        "MISMATCHED",
+        datetime(2026, 12, 13, 23, 50, tzinfo=KST),
+        datetime(2026, 12, 14, 0, 20, tzinfo=KST),
+    )
+    assert html.trip_span(other, DAY) == "12/13 23:50:00 ~ 00:20:00"
+    assert html.trip_span(GapTrip(1, "v", 1, 1, 1000, "MISMATCHED"), DAY) == "-"

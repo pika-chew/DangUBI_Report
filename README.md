@@ -1,9 +1,11 @@
 # DangUBI_Report
 
-데이터 파이프라인 일일 리포트. 매일 KST 09:00에 전날(KST 00:00~24:00) 파이프라인 결과를 모아 Slack `data-pipeline` 채널에 보낸다.
+데이터 파이프라인 일일 리포트. 매일 새벽 daily-pipeline이 끝나면(성공·실패 상관없음) 전날(KST 00:00~24:00) 파이프라인 결과를 모아 Slack `data-pipeline` 채널에 보낸다.
+
+CronJob은 KST 03:05에 `--wait-until 09:00`으로 뜬다. 그 날짜 dailyJob의 마지막 실행이 끝날 때까지 1분마다 `batch_job_execution`을 확인하고, 끝나면 바로 보낸다. 09:00까지 안 끝나면 기다리지 않고 그때 상태(실행 중·실행 기록 없음)로 보낸다. 새벽 실행이 끝난 뒤 사람이 다시 띄운 실행은 기다리지 않는다.
 
 ```
-K8s CronJob (dangubi, KST 09:00)
+K8s CronJob (dangubi, KST 03:05 → daily-pipeline 종료까지 대기)
   ├─ PostgreSQL   daily-pipeline 실행 기록, 적재·검사·점수 결과        (읽기 / report 스키마만 쓰기)
   ├─ CloudWatch   IoT·Lambda·Firehose·SQS 하루 합계                    (GetMetricData)
   ├─ S3 · Swift   그날 원본 파일 수                                    (목록 조회)
@@ -19,24 +21,25 @@ K8s CronJob (dangubi, KST 09:00)
 | --- | --- | --- |
 | 1. 구간별 처리량 | CloudWatch, S3·Swift 목록, PostgreSQL | 레코드: IoT 수신 → Lambda 호출 → Firehose 수신 → Firehose→S3 → DB. 파일: S3 → SQS → Swift |
 | 전송 vs 적재 | 위와 같음 | Firehose 수신 레코드 대비 DB(그 날짜 dailyJob 적재 단계가 새로 넣은 microtrip + 받은 trip 요약). 단말기 시각이 실제와 달라 적재 시각으로 센다 |
-| 2. 데이터가 들어온 차량 | `trip` | 그날 microtrip 수집 구간이 걸친 trip과 그 차량 수 |
+| 2. 수집 차량·수집 trip | `trip` | 그 날짜 dailyJob 적재 단계가 돈 동안 새 데이터를 받은(`last_ingested_at`) trip과 그 차량 수 |
 | 3. CronJob 실행 시간 | `batch_step_execution` | 그 날짜(`targetDate`) dailyJob의 단계별 시간, 최근 7일 |
 | 4. microtrip 유실 | `trip_microtrip_check`, `report.microtrip_gap_snapshot` | 그 날짜 dailyJob 검사에서 `gap_count > 0`인 trip(Grafana microtrip 알람과 같은 범위), 전날 유실 trip의 지금 상태 |
-| 5. 점수 계산 | `trip_score_metric`, `vehicle_score_report` | 점수 계산 trip, 리포트 나간 차량, 점수 대기 trip |
+| 5. 점수 산출 | `trip_score_metric`, `vehicle_score_report` | 그 날짜 dailyJob 점수 단계가 돈 동안 만든 지표(점수 산출 trip)와 리포트(발송 차량, `report_date`는 배치를 돌린 날이라 쓰지 않음). 점수 대기 trip은 24시간 대기 중과 대기 초과로 나눈다 |
 | 6. DB 디스크 | Prometheus `kubelet_volume_stats_*` | 데이터·WAL 볼륨 사용률(복제본 중 최대), 전날 대비, 최근 7일 |
 
 - 하루는 KST 기준이다. DB 업무 테이블은 UTC, `batch_*` 테이블은 KST로 저장돼 있어 코드에서 맞춘다(`dates.py`).
 - 한 곳의 조회가 실패해도 그 항목에 "조회 실패"를 적고 나머지는 보낸다.
-- daily-pipeline이 실패했거나 9시에 아직 실행 중이면 상단에 표시하고, 나온 숫자까지만 보낸다.
+- daily-pipeline이 실패했거나 09:00까지 끝나지 않았으면 상단에 표시하고, 나온 숫자까지만 보낸다.
+- 같은 날짜로 dailyJob을 다시 띄웠으면 실행 시각을 "첫 실행 · 재실행"으로 나눠 보이고, 적재·점수 건수는 실행마다 센 값을 더한다.
 
 ### 전날 유실의 해결 여부
 
 `trip_microtrip_check`는 trip마다 한 행이고 재검사 때 덮어쓴다. 그래서 리포트를 보낼 때 그날 유실 trip 목록을 `report.microtrip_gap_snapshot`에 남기고, 다음 날 그 trip들의 지금 상태(`gap_count = 0`이면 해결)를 본다.
 
 ```
-12-15 09:00  12-14 리포트: 유실 11건 → 목록 저장
+12-15 03:20  12-14 리포트(daily-pipeline 직후): 유실 11건 → 목록 저장
 12-16 03:00  daily-pipeline이 늦게 온 microtrip을 적재하고 재검사 (MISMATCHED → VERIFIED)
-12-16 09:00  12-15 리포트: "12/14 유실 11건 → 해결 9건 · 남음 2건"
+12-16 03:20  12-15 리포트: "12/14 유실 11건 → 해결 9건 · 미해결 2건"
 ```
 
 첫 실행일에는 비교할 기록이 없어 이 줄을 빼고 보낸다.
@@ -59,10 +62,17 @@ python -m dangubi_report --date 2026-12-14 --force   # 이미 보낸 날짜도 �
 python -m dangubi_report --dry-run ./out       # Slack·report 스키마에 쓰지 않고 파일로 저장
 ```
 
-K8s에서 수동 실행:
+K8s에서 수동 실행. CronJob 인자(`--wait-until`)를 그대로 쓰므로 daily-pipeline이 끝나 있으면 바로 보낸다.
+이미 보낸 날짜를 다시 보내려면 인자를 바꿔 띄운다.
 
 ```sh
 kubectl -n dangubi create job --from=cronjob/daily-report daily-report-manual-$(date +%s)
+
+# 날짜 지정 + 다시 보내기
+J=daily-report-manual-$(date +%s)
+kubectl -n dangubi create job "$J" --from=cronjob/daily-report --dry-run=client -o json \
+  | jq '.spec.template.spec.containers[0].args = ["--date","2026-12-15","--force"]' \
+  | kubectl apply -f -
 ```
 
 종료 코드는 Slack 전송이나 기록 저장에 실패하면 1이다(Job 실패 → `KubeJobFailed`). 일부 항목 조회 실패는 리포트에 적고 0으로 끝낸다.

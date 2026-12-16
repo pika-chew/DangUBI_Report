@@ -94,6 +94,18 @@ def table_time(seconds: float | None) -> str:
     return _clock(seconds, ("h", "m", "s"), " ")
 
 
+def trip_span(trip, day) -> str:
+    """trip 수집 구간(KST): 12:23:00 ~ 12:59:00. 대상 날짜와 다른 날은 앞에 날짜를 붙인다."""
+    if trip.started is None or trip.ended is None:
+        return "-"
+
+    def at(value) -> str:
+        value = value.astimezone(KST)
+        return f"{value:%H:%M:%S}" if value.date() == day else f"{value:%m/%d %H:%M:%S}"
+
+    return f"{at(trip.started)} ~ {at(trip.ended)}"
+
+
 def _seconds(value: float) -> str:
     value = abs(value)
     return f"{value:.0f}초" if value < 60 else text.duration(value)
@@ -269,7 +281,7 @@ def _pipeline_foot(report: Report) -> str:
     """판정 카드 아래 글: "daily-pipeline 03:00–03:11"."""
     p = report.pipeline
     if p.started and p.ended:
-        return f"daily-pipeline {p.started:%H:%M}–{p.ended:%H:%M}"
+        return f"daily-pipeline {text.pipeline_span(report)}"
     return f"daily-pipeline {text.STATUS_WORD.get(p.status, p.status)}"
 
 
@@ -298,6 +310,7 @@ def render(report: Report) -> str:
     disk_change = None if d.data_pct is None or d.data_pct_prev is None else d.data_pct - d.data_pct_prev
     level, verdict, reasons = text.verdict(report)
     run, loss, disk = _kpis(report)
+    prev_day = m.previous_date or report.day - timedelta(days=1)
 
     return _ENV.get_template("report.html.j2").render(
         day_label=label(report.day),
@@ -340,4 +353,5 @@ def render(report: Report) -> str:
         status_word=lambda s: text.STATUS_WORD.get(s, s),
         badge=_badge,
         row_total=_total,
+        trip_span=lambda trip, previous=False: trip_span(trip, prev_day if previous else report.day),
     )
