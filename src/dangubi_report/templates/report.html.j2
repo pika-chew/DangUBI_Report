@@ -39,10 +39,9 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .hero .word::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--lv)}
 .hero .foot{margin-top:10px;font-size:13px;color:var(--mute)}
 .hero ul{margin:0;padding:0;list-style:none;font-size:17px;align-self:center}
-.hero li{position:relative;padding-left:20px;margin:0 0 10px}
-.hero li:last-child{margin-bottom:0}
-.hero li b{display:block;font-weight:600}
-.hero li small{display:block;margin-top:2px;font-size:13px;color:var(--mute)}
+.hero li{position:relative;padding-left:20px;margin:4px 0;word-break:keep-all}
+.hero li b{font-weight:600}
+.hero li small{font-size:13px;color:var(--mute)}
 .hero li::before{content:"";position:absolute;left:0;top:.75em;width:10px;height:2px;background:var(--lv)}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
 .kpi{padding:22px 26px}
@@ -221,7 +220,7 @@ footer{font-size:12px;color:var(--faint)}
       <div class="word" role="status">{{ verdict }}</div>
       <div class="foot">{{ pipeline_foot }}</div>
     </div>
-    <ul>{% for title, effect in verdict_reasons %}<li><b>{{ title }}</b><small>{{ effect }}</small></li>{% endfor %}</ul>
+    <ul>{% for title, effect in verdict_reasons %}<li><b>{{ title }}</b><small> : {{ effect }}</small></li>{% endfor %}</ul>
   </div>
   <div class="kpis">
   {% for k in [run, loss, disk] %}
