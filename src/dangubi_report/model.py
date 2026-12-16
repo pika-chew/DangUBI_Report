@@ -97,6 +97,9 @@ class GapTrip:
     gap_count: int
     max_gap_ms: int
     status: str
+    # trip의 microtrip 수집 구간(단말기 시각, KST)
+    started: datetime | None = None
+    ended: datetime | None = None
     # 전날 목록에서만 쓴다: 지금 상태
     now_gap_count: int | None = None
     now_status: str | None = None

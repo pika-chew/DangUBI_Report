@@ -263,3 +263,24 @@ def test_in_windows_joins_runs_with_or():
     sql, params = postgres._in_windows("created_at", [(a, b), (c, d)])
     assert sql == "((created_at BETWEEN %s AND %s) OR (created_at BETWEEN %s AND %s))"
     assert params == [a, b, c, d]
+
+
+def test_gap_trip_time_column():
+    page = html.render(report())
+    assert "<th>시간 (12/14 KST)</th>" in page
+    assert '<td class="tm">12:23:00 ~ 12:59:00</td>' in page
+    # 시각이 없으면 "-", 대상 날짜와 다른 날은 날짜를 붙인다
+    from dangubi_report.model import GapTrip
+
+    other = GapTrip(
+        1,
+        "v",
+        1,
+        1,
+        1000,
+        "MISMATCHED",
+        datetime(2026, 12, 13, 23, 50, tzinfo=KST),
+        datetime(2026, 12, 14, 0, 20, tzinfo=KST),
+    )
+    assert html.trip_span(other, DAY) == "12/13 23:50:00 ~ 00:20:00"
+    assert html.trip_span(GapTrip(1, "v", 1, 1, 1000, "MISMATCHED"), DAY) == "-"

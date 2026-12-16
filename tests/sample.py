@@ -31,8 +31,26 @@ def report(**overrides) -> Report:
         for i in range(7)
     }
     gaps = [
-        GapTrip(trip_id=880112, vehicle_id="SIM-0042", tid=17, gap_count=1, max_gap_ms=8000, status="MISMATCHED"),
-        GapTrip(trip_id=880356, vehicle_id="SIM-0711", tid=9, gap_count=2, max_gap_ms=6000, status="MISMATCHED"),
+        GapTrip(
+            trip_id=880112,
+            vehicle_id="SIM-0042",
+            tid=17,
+            gap_count=1,
+            max_gap_ms=8000,
+            status="MISMATCHED",
+            started=datetime(2026, 12, 14, 12, 23, tzinfo=KST),
+            ended=datetime(2026, 12, 14, 12, 59, tzinfo=KST),
+        ),
+        GapTrip(
+            trip_id=880356,
+            vehicle_id="SIM-0711",
+            tid=9,
+            gap_count=2,
+            max_gap_ms=6000,
+            status="MISMATCHED",
+            started=datetime(2026, 12, 14, 12, 50, tzinfo=KST),
+            ended=datetime(2026, 12, 14, 12, 59, tzinfo=KST),
+        ),
     ]
     previous = [
         GapTrip(
@@ -42,6 +60,8 @@ def report(**overrides) -> Report:
             gap_count=1,
             max_gap_ms=5000,
             status="MISMATCHED",
+            started=datetime(2026, 12, 13, 8, 10, tzinfo=KST),
+            ended=datetime(2026, 12, 13, 8, 42, 30, tzinfo=KST),
             now_gap_count=0,
             now_status="VERIFIED",
         ),
@@ -52,6 +72,8 @@ def report(**overrides) -> Report:
             gap_count=3,
             max_gap_ms=12000,
             status="MISMATCHED",
+            started=datetime(2026, 12, 12, 23, 51, tzinfo=KST),
+            ended=datetime(2026, 12, 13, 0, 24, tzinfo=KST),
             now_gap_count=3,
             now_status="MISMATCHED",
         ),

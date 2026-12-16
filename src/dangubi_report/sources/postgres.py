@@ -3,7 +3,7 @@
 스키마 정본: DangUBI_CronJob src/main/resources/db/trip-schema-postgresql.sql
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 
@@ -204,9 +204,24 @@ def vehicles(conn: psycopg.Connection, day: date) -> Vehicles:
     return Vehicles(vehicles=row[0], trips=row[1])
 
 
+def _utc(value: datetime | None) -> datetime | None:
+    """업무 테이블의 UTC(시간대 없음) 시각에 UTC를 붙인다."""
+    return None if value is None else value.replace(tzinfo=timezone.utc)
+
+
 def _gap_trips(rows) -> list[GapTrip]:
+    """행 앞 8칸: trip_id, vehicle_id, tid, status, gap_count, max_gap_ms, first_collected_at, last_collected_at."""
     return [
-        GapTrip(trip_id=r[0], vehicle_id=r[1], tid=r[2], status=r[3], gap_count=r[4], max_gap_ms=r[5] or 0)
+        GapTrip(
+            trip_id=r[0],
+            vehicle_id=r[1],
+            tid=r[2],
+            status=r[3],
+            gap_count=r[4],
+            max_gap_ms=r[5] or 0,
+            started=_utc(r[6]),
+            ended=_utc(r[7]),
+        )
         for r in rows
     ]
 
@@ -230,7 +245,8 @@ def microtrip(conn: psycopg.Connection, day: date, previous_day: date) -> Microt
         result.gap_trips = _gap_trips(
             conn.execute(
                 """
-            SELECT c.trip_id, t.vehicle_id, t.tid, c.status, c.gap_count, c.max_gap_ms
+            SELECT c.trip_id, t.vehicle_id, t.tid, c.status, c.gap_count, c.max_gap_ms,
+                   t.first_collected_at, t.last_collected_at
             FROM trip_microtrip_check c
             JOIN trip t ON t.id = c.trip_id
             WHERE c.checked_at BETWEEN %s AND %s AND c.gap_count > 0
@@ -244,7 +260,8 @@ def microtrip(conn: psycopg.Connection, day: date, previous_day: date) -> Microt
         result.previous_date = previous_day
         rows = conn.execute(
             """
-            SELECT s.trip_id, t.vehicle_id, t.tid, s.status, s.gap_count, s.max_gap_ms, c.gap_count, c.status
+            SELECT s.trip_id, t.vehicle_id, t.tid, s.status, s.gap_count, s.max_gap_ms,
+                   t.first_collected_at, t.last_collected_at, c.gap_count, c.status
             FROM report.microtrip_gap_snapshot s
             JOIN trip t ON t.id = s.trip_id
             LEFT JOIN trip_microtrip_check c ON c.trip_id = s.trip_id
@@ -256,7 +273,7 @@ def microtrip(conn: psycopg.Connection, day: date, previous_day: date) -> Microt
         result.previous = []
         for r in rows:
             trip = _gap_trips([r])[0]
-            trip.now_gap_count, trip.now_status = r[6], r[7]
+            trip.now_gap_count, trip.now_status = r[8], r[9]
             result.previous.append(trip)
     return result
 
