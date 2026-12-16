@@ -266,7 +266,7 @@ footer{font-size:12px;color:var(--faint)}
   <div class="lane-t">파일</div>
   {{ lane(file_flow) }}
   {% for e in t.errors %}<p class="err">조회 실패: {{ e }}</p>{% endfor %}
-  <div class="note"><p>CloudWatch는 KST 하루 동안 받은 건수, DB는 그날 받은 파일을 새벽 배치가 적재하며 새로 저장한 microtrip 행({{ num(t.db_microtrips) }})과 trip 요약({{ num(t.db_trip_summaries) }})의 합이다. 이미 저장된 레코드가 다시 들어오면 건너뛰므로 그만큼 적게 나온다.</p></div>
+  <div class="note"><p>CloudWatch는 KST 하루 동안 받은 건수, DB는 그날 받은 파일을 새벽 배치가 적재하며 새로 저장한 microtrip 행({{ num(t.db_microtrips) }})과 trip 요약({{ num(t.db_trip_summaries) }})의 합이다.<br>이미 저장된 레코드가 다시 들어오면 건너뛰므로 그만큼 적게 나온다.</p></div>
 </div></div>
 
 <!-- CronJob | 차량·점수 + DB 디스크 -->
@@ -388,7 +388,7 @@ footer{font-size:12px;color:var(--faint)}
       {% if disk_change is not none %}<span>전일 대비 <b>{{ '▲ ' if disk_change > 0 else ('▼ ' if disk_change < 0 else '') }}{{ '%.0f' % (disk_change | abs) }}%p</b></span>{% endif %}
       <span>리포트 생성 시각(매일 09:00) 기준</span>
     </div>
-    <div class="note"><p>복제본 중 가장 많이 찬 볼륨 기준. {{ '%.0f' % disk_warn }}%를 넘으면 주황색, {{ '%.0f' % disk_alarm }}%를 넘으면 PVC 알람이 울린다.</p></div>
+    <div class="note"><p>복제본 중 가장 많이 찬 볼륨 기준.<br>{{ '%.0f' % disk_warn }}%를 넘으면 주황색, {{ '%.0f' % disk_alarm }}%를 넘으면 PVC 알람이 울린다.</p></div>
     {% endif %}
   </div>
 </div>
@@ -421,7 +421,7 @@ footer{font-size:12px;color:var(--faint)}
     <tbody>{% for x in m.previous %}{% set result = '해결' if x.resolved else '미해결' %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '-' if x.now_gap_count is none else x.now_gap_count }}</td><td>{% if x.now_status %}<span class="dot {{ badge(x.now_status) }}-t">{{ x.now_status }}</span>{% else %}-{% endif %}</td><td><span class="{{ badge(result) }}-t">{{ result }}</span></td><td class="fill"></td></tr>{% endfor %}</tbody>
   </table></div>
   {% endif %}
-  <div class="note"><p>trip id는 DB의 trip 번호, tid는 단말기가 매긴 운행 번호다. trip보다 microtrip이 늦게 도착하면 유실로 잡혔다가 다음 날 재검사에서 해결된다(MISMATCHED → VERIFIED).</p></div>
+  <div class="note"><p>trip id는 DB의 trip 번호, tid는 단말기가 매긴 운행 번호다.<br>trip보다 microtrip이 늦게 도착하면 유실로 잡혔다가 다음 날 재검사에서 해결된다(MISMATCHED → VERIFIED).</p></div>
 </div></div>
 
 <footer>DangUBI_Report. 같은 날짜를 다시 만들려면 README의 수동 실행을 참고한다.</footer>
