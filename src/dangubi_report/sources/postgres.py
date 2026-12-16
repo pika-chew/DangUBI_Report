@@ -125,16 +125,6 @@ def _step_window(conn: psycopg.Connection, day: date, step_name: str) -> tuple[d
     return (utc_naive(from_batch(row[0])) - timedelta(seconds=1), utc_naive(from_batch(row[1])) + timedelta(seconds=1))
 
 
-# 아직 끝나지 않은 Spring Batch 상태
-RUNNING = ("STARTING", "STARTED", "STOPPING")
-
-
-def pipeline_finished(conn: psycopg.Connection, day: date) -> bool:
-    """그 날짜 dailyJob의 마지막 실행이 끝났는지(성공·실패 상관없음). 실행 기록이 없으면 False."""
-    executions = _executions(conn, day)
-    return bool(executions) and executions[-1][1] not in RUNNING
-
-
 def _step_windows(conn: psycopg.Connection, day: date, step_name: str) -> list[tuple[datetime, datetime]]:
     """그 날짜 dailyJob에서 Step이 돈 구간들(UTC, 시간대 없음). 끝난 실행은 상태와 상관없이 모두 넣는다.
 

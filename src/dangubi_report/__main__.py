@@ -1,9 +1,11 @@
-"""진입점. python -m dangubi_report [--date YYYY-MM-DD] [--force] [--wait-until HH:MM] [--dry-run OUT_DIR]
+"""진입점. python -m dangubi_report [--date YYYY-MM-DD] [--force] [--after-pipeline SIGNAL] [--dry-run OUT_DIR]
 
-- 기본 대상 날짜는 어제(KST)다. K8s CronJob이 daily-pipeline(03:00) 직후 --wait-until과 함께 띄운다.
-- --wait-until을 주면 그 날짜 daily-pipeline이 끝날 때까지(성공·실패 상관없음) 1분마다 확인하며 기다린다.
-  그 시각(KST, 실행한 날)까지 안 끝나면 기다리지 않고 그때 상태로 보낸다.
-- 이미 보낸 날짜는 다시 보내지 않는다. --force를 주면 다시 보내고 기록을 덮어쓴다.
+- 기본 대상 날짜는 어제(KST)다.
+- 평소에는 daily-pipeline Job 파드 안의 두 번째 컨테이너로 --after-pipeline과 함께 뜬다.
+  파이프라인 컨테이너가 끝나면서 종료 코드를 SIGNAL 파일에 쓰고, 리포트는 그 파일이 생길 때까지 기다린 뒤
+  성공·실패 상관없이 항상 보낸다(이미 보낸 날짜여도 다시 보내고 기록을 덮어쓴다).
+  대상 날짜는 --date, UBI_BATCH_DAILY_TARGETDATE(파이프라인 날짜 지정 실행과 같은 값), 어제 순으로 정한다.
+- 따로 실행하면 이미 보낸 날짜는 다시 보내지 않는다. --force를 주면 다시 보내고 기록을 덮어쓴다.
 - --dry-run은 Slack으로 보내지 않고 OUT_DIR에 메시지와 HTML을 쓴다. report 스키마에도 쓰지 않는다.
 
 종료 코드: Slack 전송이나 기록 저장에 실패하면 1(Job 실패 → 알람). 일부 항목 조회 실패는 리포트에 적고 0.
@@ -11,16 +13,16 @@
 
 import argparse
 import logging
+import os
 import sys
 import time
 from datetime import date, datetime, timezone
-from datetime import time as clock
 from pathlib import Path
 
 from . import html, store, text
 from .collect import collect
 from .config import Config
-from .dates import KST, default_target
+from .dates import default_target
 from .slack import Slack
 from .sources import postgres
 
@@ -33,39 +35,44 @@ def _args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--force", action="store_true", help="이미 보낸 날짜도 다시 보낸다")
     parser.add_argument("--dry-run", metavar="OUT_DIR", type=Path, help="보내지 않고 파일로 쓴다")
     parser.add_argument(
-        "--wait-until",
-        metavar="HH:MM",
-        type=clock.fromisoformat,
-        help="daily-pipeline이 끝날 때까지 기다린다. 이 시각(KST)까지 안 끝나면 그대로 보낸다",
+        "--after-pipeline",
+        metavar="SIGNAL",
+        type=Path,
+        help="daily-pipeline이 종료 코드를 이 파일에 쓸 때까지 기다린 뒤 항상 보낸다",
     )
     return parser.parse_args(argv)
 
 
-POLL_SECONDS = 60
+POLL_SECONDS = 5
+TARGET_ENV = "UBI_BATCH_DAILY_TARGETDATE"
 
 
-def wait_for_pipeline(conn, day: date, until: clock, now=lambda: datetime.now(timezone.utc), sleep=time.sleep) -> bool:
-    """그 날짜 daily-pipeline이 끝날 때까지 기다린다. 끝났으면 True, 시각이 지났거나 확인하지 못하면 False."""
-    deadline = datetime.combine(now().astimezone(KST).date(), until, KST)
-    while True:
-        try:
-            if postgres.pipeline_finished(conn, day):
-                log.info("%s daily-pipeline이 끝났습니다", day)
-                return True
-        except Exception:  # noqa: BLE001 - 확인하지 못하면 기다리지 않고 보낸다
-            log.exception("daily-pipeline 상태 확인 실패")
-            return False
-        if now() >= deadline:
-            log.warning("%s까지 daily-pipeline이 끝나지 않아 지금 상태로 보냅니다", until)
-            return False
+def wait_for_signal(path: Path, sleep=time.sleep) -> str:
+    """파이프라인 컨테이너가 path에 종료 코드를 쓸 때까지 기다린다. 기한은 Job의 activeDeadlineSeconds가 정한다."""
+    log.info("daily-pipeline이 끝나기를 기다립니다 (%s)", path)
+    while not path.exists():
         sleep(POLL_SECONDS)
+    code = path.read_text(encoding="utf-8").strip()
+    log.info("daily-pipeline이 끝났습니다 (종료 코드 %s)", code or "알 수 없음")
+    return code
+
+
+def target_day(args: argparse.Namespace, now: datetime) -> date:
+    if args.date is not None:
+        return args.date
+    if args.after_pipeline is not None and os.environ.get(TARGET_ENV, "").strip():
+        return date.fromisoformat(os.environ[TARGET_ENV].strip())
+    return default_target(now)
 
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s", stream=sys.stdout)
     args = _args(sys.argv[1:] if argv is None else argv)
+    if args.after_pipeline is not None:
+        wait_for_signal(args.after_pipeline)
+        args.force = True  # 파이프라인을 돌렸으면 결과를 항상 보낸다
     now = datetime.now(timezone.utc)
-    day = args.date or default_target(now)
+    day = target_day(args, now)
     cfg = Config.from_env(need_slack=args.dry_run is None)
     log.info("리포트 대상 %s (dry-run=%s, force=%s)", day, bool(args.dry_run), args.force)
 
@@ -82,10 +89,6 @@ def main(argv: list[str] | None = None) -> int:
         if conn is not None:
             conn.close()
         conn = None
-
-    if args.wait_until is not None and conn is not None:
-        wait_for_pipeline(conn, day, args.wait_until)
-        now = datetime.now(timezone.utc)  # 기다린 뒤의 값(디스크 사용률, 생성 시각)을 쓴다
 
     try:
         report = collect(cfg, conn, day, now)

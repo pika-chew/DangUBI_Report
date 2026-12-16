@@ -2,10 +2,10 @@
 
 데이터 파이프라인 일일 리포트. 매일 새벽 daily-pipeline이 끝나면(성공·실패 상관없음) 전날(KST 00:00~24:00) 파이프라인 결과를 모아 Slack `data-pipeline` 채널에 보낸다.
 
-CronJob은 KST 03:05에 `--wait-until 09:00`으로 뜬다. 그 날짜 dailyJob의 마지막 실행이 끝날 때까지 1분마다 `batch_job_execution`을 확인하고, 끝나면 바로 보낸다. 09:00까지 안 끝나면 기다리지 않고 그때 상태(실행 중·실행 기록 없음)로 보낸다. 새벽 실행이 끝난 뒤 사람이 다시 띄운 실행은 기다리지 않는다.
+리포트는 따로 CronJob이 없다. daily-pipeline CronJob의 Job 파드 안에서 파이프라인 옆 두 번째 컨테이너(`daily-report`)로 `--after-pipeline /signal/exit`과 함께 뜬다. 파이프라인 컨테이너가 끝나면서 종료 코드를 공유 볼륨(emptyDir)의 `/signal/exit`에 쓰고, 리포트는 그 파일이 생기면 바로 보낸다. 그래서 새벽 정기 실행이든 사람이 `--from=cronjob/daily-pipeline`으로 띄운 실행이든, 성공이든 실패든 끝나면 리포트가 한 번 온다. 이때는 이미 보낸 날짜여도 다시 보내고 기록을 덮어쓴다. 대상 날짜는 파이프라인 날짜 지정 실행과 같은 `UBI_BATCH_DAILY_TARGETDATE`를 따르고, 없으면 어제다.
 
 ```
-K8s CronJob (dangubi, KST 03:05 → daily-pipeline 종료까지 대기)
+daily-pipeline Job 파드 (dangubi, 파이프라인 컨테이너 종료 → daily-report 컨테이너가 전송)
   ├─ PostgreSQL   daily-pipeline 실행 기록, 적재·검사·점수 결과        (읽기 / report 스키마만 쓰기)
   ├─ CloudWatch   IoT·Lambda·Firehose·SQS 하루 합계                    (GetMetricData)
   ├─ S3 · Swift   그날 원본 파일 수                                    (목록 조회)
@@ -24,7 +24,7 @@ K8s CronJob (dangubi, KST 03:05 → daily-pipeline 종료까지 대기)
 | 2. 수집 차량·수집 trip | `trip` | 그 날짜 dailyJob 적재 단계가 돈 동안 새 데이터를 받은(`last_ingested_at`) trip과 그 차량 수 |
 | 3. CronJob 실행 시간 | `batch_step_execution` | 그 날짜(`targetDate`) dailyJob의 단계별 시간, 최근 7일 |
 | 4. microtrip 유실 | `trip_microtrip_check`, `report.microtrip_gap_snapshot` | 그 날짜 dailyJob 검사에서 `gap_count > 0`인 trip(Grafana microtrip 알람과 같은 범위), 전날 유실 trip의 지금 상태 |
-| 5. 점수 산출 | `trip_score_metric`, `vehicle_score_report` | 그 날짜 dailyJob 점수 단계가 돈 동안 만든 지표(점수 산출 trip)와 리포트(발송 차량, `report_date`는 배치를 돌린 날이라 쓰지 않음). 점수 대기 trip은 24시간 대기 중과 대기 초과로 나눈다 |
+| 5. 점수 산출 | `trip_score_metric`, `vehicle_score_report` | 그 날짜 dailyJob 점수 단계가 돈 동안 만든 지표(점수 산출 trip)와 리포트(생성 차량, `report_date`는 배치를 돌린 날이라 쓰지 않음). 점수 대기 trip은 24시간 대기 중과 대기 초과로 나눈다 |
 | 6. DB 디스크 | Prometheus `kubelet_volume_stats_*` | 데이터·WAL 볼륨 사용률(복제본 중 최대), 전날 대비, 최근 7일 |
 
 - 하루는 KST 기준이다. DB 업무 테이블은 UTC, `batch_*` 테이블은 KST로 저장돼 있어 코드에서 맞춘다(`dates.py`).
@@ -62,16 +62,14 @@ python -m dangubi_report --date 2026-12-14 --force   # 이미 보낸 날짜도 �
 python -m dangubi_report --dry-run ./out       # Slack·report 스키마에 쓰지 않고 파일로 저장
 ```
 
-K8s에서 수동 실행. CronJob 인자(`--wait-until`)를 그대로 쓰므로 daily-pipeline이 끝나 있으면 바로 보낸다.
-이미 보낸 날짜를 다시 보내려면 인자를 바꿔 띄운다.
+K8s에서는 daily-pipeline을 수동으로 띄우면 끝난 뒤 리포트도 자동으로 온다(GitOps `cronjob/daily-pipeline.yaml` 주석 참고).
+파이프라인은 다시 돌리지 않고 리포트만 다시 보내려면 리포트 컨테이너만 남겨 띄운다.
 
 ```sh
-kubectl -n dangubi create job --from=cronjob/daily-report daily-report-manual-$(date +%s)
-
-# 날짜 지정 + 다시 보내기
 J=daily-report-manual-$(date +%s)
-kubectl -n dangubi create job "$J" --from=cronjob/daily-report --dry-run=client -o json \
-  | jq '.spec.template.spec.containers[0].args = ["--date","2026-12-15","--force"]' \
+kubectl -n dangubi create job "$J" --from=cronjob/daily-pipeline --dry-run=client -o json \
+  | jq '.spec.template.spec.containers |= map(select(.name == "daily-report"))
+        | .spec.template.spec.containers[0].args = ["--date","2026-12-15","--force"]' \
   | kubectl apply -f -
 ```
 

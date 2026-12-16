@@ -230,30 +230,33 @@ def test_rerun_span_and_seconds():
     assert "daily-pipeline 03:00–03:59 실패 · 재실행 11:21–11:38" in html.render(r)
 
 
-def test_wait_for_pipeline(monkeypatch):
-    from datetime import time as clock
-    from datetime import timedelta
-
+def test_after_pipeline_waits_for_signal_and_picks_date(tmp_path, monkeypatch):
     from dangubi_report import __main__ as entry
 
-    start = datetime(2026, 12, 16, 3, 5, tzinfo=KST)
-    clock_now = [start]
+    signal = tmp_path / "exit"
     sleeps = []
 
     def sleep(seconds):
         sleeps.append(seconds)
-        clock_now[0] += timedelta(seconds=seconds)
+        if len(sleeps) == 2:
+            signal.write_text("1\n", encoding="utf-8")
 
-    # 세 번째 확인에서 끝난다
-    answers = iter([False, False, True])
-    monkeypatch.setattr(entry.postgres, "pipeline_finished", lambda conn, day: next(answers))
-    assert entry.wait_for_pipeline(None, DAY, clock(9, 0), now=lambda: clock_now[0], sleep=sleep) is True
-    assert sleeps == [60, 60]
+    # 파일이 생길 때까지 기다리고, 파이프라인이 실패(1)해도 코드만 돌려준다
+    assert entry.wait_for_signal(signal, sleep=sleep) == "1"
+    assert sleeps == [entry.POLL_SECONDS, entry.POLL_SECONDS]
 
-    # 09:00까지 안 끝나면 기다리지 않고 False
-    clock_now[0] = datetime(2026, 12, 16, 8, 59, tzinfo=KST)
-    monkeypatch.setattr(entry.postgres, "pipeline_finished", lambda conn, day: False)
-    assert entry.wait_for_pipeline(None, DAY, clock(9, 0), now=lambda: clock_now[0], sleep=sleep) is False
+    now = datetime(2026, 12, 16, 4, 0, tzinfo=KST)
+    args = entry._args(["--after-pipeline", str(signal)])
+    monkeypatch.delenv(entry.TARGET_ENV, raising=False)
+    assert entry.target_day(args, now) == date(2026, 12, 15)
+    # 날짜 지정 실행(kubectl set env)은 파이프라인과 같은 날짜로 보낸다
+    monkeypatch.setenv(entry.TARGET_ENV, "2026-12-10")
+    assert entry.target_day(args, now) == date(2026, 12, 10)
+    assert entry.target_day(entry._args(["--after-pipeline", str(signal), "--date", "2026-12-11"]), now) == date(
+        2026, 12, 11
+    )
+    # 따로 실행할 때는 환경 변수를 보지 않는다
+    assert entry.target_day(entry._args([]), now) == date(2026, 12, 15)
 
 
 def test_in_windows_joins_runs_with_or():
