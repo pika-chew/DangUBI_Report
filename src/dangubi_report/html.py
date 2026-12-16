@@ -269,7 +269,7 @@ def _pipeline_foot(report: Report) -> str:
     """판정 카드 아래 글: "daily-pipeline 03:00–03:11"."""
     p = report.pipeline
     if p.started and p.ended:
-        return f"daily-pipeline {p.started:%H:%M}–{p.ended:%H:%M}"
+        return f"daily-pipeline {text.pipeline_span(report)}"
     return f"daily-pipeline {text.STATUS_WORD.get(p.status, p.status)}"
 
 

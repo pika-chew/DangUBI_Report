@@ -7,8 +7,8 @@ from datetime import date, datetime, timedelta
 
 import psycopg
 
-from ..dates import day_window, from_batch, utc_naive
-from ..model import GapTrip, Microtrip, Pipeline, Score, Step, Vehicles
+from ..dates import from_batch, utc_naive
+from ..model import GapTrip, Microtrip, Pipeline, Run, Score, Step, Vehicles
 
 DAILY_JOB = "dailyJob"
 
@@ -90,7 +90,8 @@ def pipeline(conn: psycopg.Connection, day: date, history_days: int = 7) -> Pipe
         raw = _steps(conn, [e[0] for e in executions])
         steps = [_group(name, names, raw) for name, names in STEP_GROUPS]
         started = from_batch(executions[0][2])
-        result = Pipeline(status=last[1], started=started, ended=from_batch(last[3]), steps=steps)
+        runs = [Run(status=e[1], started=from_batch(e[2]), ended=from_batch(e[3])) for e in executions]
+        result = Pipeline(status=last[1], started=started, ended=from_batch(last[3]), steps=steps, runs=runs)
 
     for offset in range(history_days - 1, -1, -1):
         d = day - timedelta(days=offset)
@@ -124,10 +125,21 @@ def _step_window(conn: psycopg.Connection, day: date, step_name: str) -> tuple[d
     return (utc_naive(from_batch(row[0])) - timedelta(seconds=1), utc_naive(from_batch(row[1])) + timedelta(seconds=1))
 
 
-def _ingest_windows(conn: psycopg.Connection, day: date) -> list[tuple[datetime, datetime]]:
-    """그 날짜 dailyJob의 ingestFileStep이 돈 구간들(UTC, 시간대 없음).
+# 아직 끝나지 않은 Spring Batch 상태
+RUNNING = ("STARTING", "STARTED", "STOPPING")
 
-    실패 뒤 같은 날짜로 다시 띄우면 이어서 적재하므로, 끝난 실행은 상태와 상관없이 모두 넣는다(chunk마다 커밋된다).
+
+def pipeline_finished(conn: psycopg.Connection, day: date) -> bool:
+    """그 날짜 dailyJob의 마지막 실행이 끝났는지(성공·실패 상관없음). 실행 기록이 없으면 False."""
+    executions = _executions(conn, day)
+    return bool(executions) and executions[-1][1] not in RUNNING
+
+
+def _step_windows(conn: psycopg.Connection, day: date, step_name: str) -> list[tuple[datetime, datetime]]:
+    """그 날짜 dailyJob에서 Step이 돈 구간들(UTC, 시간대 없음). 끝난 실행은 상태와 상관없이 모두 넣는다.
+
+    실패 뒤 같은 날짜로 다시 띄우면 Step이 다시 돌아 실행이 여러 개가 된다. 적재·점수는 chunk마다 커밋되므로
+    구간마다 센 값을 더해야 그 날짜에 한 일 전체가 된다(마지막 실행만 보면 이미 처리한 뒤라 0건일 수 있다).
     """
     executions = _executions(conn, day)
     if not executions:
@@ -136,10 +148,10 @@ def _ingest_windows(conn: psycopg.Connection, day: date) -> list[tuple[datetime,
         """
         SELECT start_time, end_time
         FROM batch_step_execution
-        WHERE job_execution_id = ANY(%s) AND step_name = 'ingestFileStep' AND end_time IS NOT NULL
+        WHERE job_execution_id = ANY(%s) AND step_name = %s AND end_time IS NOT NULL
         ORDER BY step_execution_id
         """,
-        ([e[0] for e in executions],),
+        ([e[0] for e in executions], step_name),
     ).fetchall()
     return [
         (utc_naive(from_batch(a)) - timedelta(seconds=1), utc_naive(from_batch(b)) + timedelta(seconds=1))
@@ -155,7 +167,7 @@ def db_throughput(conn: psycopg.Connection, day: date) -> tuple[int | None, int 
     기준이 같아지고, 차이는 중복으로 건너뛴 레코드만 남는다.
     trip 요약은 행을 새로 넣지 않고 갱신하므로, 그 구간에 적재된(last_ingested_at) trip 중 요약을 받은 것을 센다.
     """
-    windows = _ingest_windows(conn, day)
+    windows = _step_windows(conn, day, "ingestFileStep")
     if not windows:
         return None, None
     microtrips = summaries = 0
@@ -171,17 +183,24 @@ def db_throughput(conn: psycopg.Connection, day: date) -> tuple[int | None, int 
     return microtrips, summaries
 
 
+def _in_windows(column: str, windows: list[tuple[datetime, datetime]]) -> tuple[str, list[datetime]]:
+    """column이 구간들 중 하나에 들어가는 조건. 실행이 여러 번이면 같은 행을 두 번 세지 않게 OR로 묶는다."""
+    sql = " OR ".join(f"({column} BETWEEN %s AND %s)" for _ in windows)
+    return f"({sql})", [v for window in windows for v in window]
+
+
 def vehicles(conn: psycopg.Connection, day: date) -> Vehicles:
-    """그날(KST) microtrip이 하나라도 있는 trip과 그 차량 수."""
-    start, end = (utc_naive(v) for v in day_window(day))
-    row = conn.execute(
-        """
-        SELECT count(DISTINCT vehicle_id), count(*)
-        FROM trip
-        WHERE first_collected_at < %s AND last_collected_at >= %s
-        """,
-        (end, start),
-    ).fetchone()
+    """그 날짜 파일을 적재한 단계가 새 데이터를 넣은 trip과 그 차량 수.
+
+    단말기 시각(first/last_collected_at)으로 하루를 자르지 않는다. 시뮬레이터 시각이 실제와 달라
+    그날 받은 trip이 앞뒤 날짜로 갈린다. 적재 단계가 돈 동안 last_ingested_at이 찍힌 trip을 센다.
+    리포트는 적재 직후에 만들므로 이 값이 다음 날 적재로 덮이기 전이다(지난 날짜를 다시 만들면 적게 나올 수 있다).
+    """
+    windows = _step_windows(conn, day, "ingestFileStep")
+    if not windows:
+        return Vehicles(error="그 날짜 적재 단계 기록이 없습니다")
+    where, params = _in_windows("last_ingested_at", windows)
+    row = conn.execute(f"SELECT count(DISTINCT vehicle_id), count(*) FROM trip WHERE {where}", params).fetchone()
     return Vehicles(vehicles=row[0], trips=row[1])
 
 
@@ -253,14 +272,23 @@ def _has_run(conn: psycopg.Connection, day: date) -> bool:
 
 def score(conn: psycopg.Connection, day: date) -> Score:
     result = Score()
+    windows = _step_windows(conn, day, "scoreMetricStep")
+    if windows:
+        result.scored_trips = sum(
+            conn.execute(
+                "SELECT count(*) FROM trip_score_metric WHERE created_at BETWEEN %s AND %s", window
+            ).fetchone()[0]
+            for window in windows
+        )
+    # 대기 초과 기준은 마지막으로 끝난 점수 단계 시작 시각
     window = _step_window(conn, day, "scoreMetricStep")
-    if window is not None:
-        result.scored_trips = conn.execute(
-            "SELECT count(*) FROM trip_score_metric WHERE created_at BETWEEN %s AND %s", window
+    # report_date는 배치를 돌린 날(대상 날짜 다음 날)이라 쓰지 않는다. 그 날짜 scoreReportStep이 돈 동안 만든 리포트를 센다
+    report_windows = _step_windows(conn, day, "scoreReportStep")
+    if report_windows:
+        where, params = _in_windows("created_at", report_windows)
+        result.reported_vehicles = conn.execute(
+            f"SELECT count(DISTINCT vehicle_id) FROM vehicle_score_report WHERE {where}", params
         ).fetchone()[0]
-    result.reported_vehicles = conn.execute(
-        "SELECT count(*) FROM vehicle_score_report WHERE report_date = %s", (day,)
-    ).fetchone()[0]
     # 종료됐지만 아직 점수가 없는 trip
     waiting = """
         SELECT count(*) FROM trip t

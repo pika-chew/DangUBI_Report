@@ -387,7 +387,7 @@ footer{font-size:12px;color:var(--faint)}
     <div class="kv">
       <span>WAL <b>{{ pct(d.wal_pct, 0) }}</b></span>
       {% if disk_change is not none %}<span>전일 대비 <b>{{ '▲ ' if disk_change > 0 else ('▼ ' if disk_change < 0 else '') }}{{ '%.0f' % (disk_change | abs) }}%p</b></span>{% endif %}
-      <span>리포트 생성 시각(매일 09:00) 기준</span>
+      <span>리포트 생성 시각 기준</span>
     </div>
     <div class="note"><p>복제본 중 가장 많이 찬 볼륨 기준.<br>{{ '%.0f' % disk_warn }}%를 넘으면 주황색, {{ '%.0f' % disk_alarm }}%를 넘으면 PVC 알람이 울린다.</p></div>
     {% endif %}

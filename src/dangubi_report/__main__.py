@@ -1,6 +1,8 @@
-"""진입점. python -m dangubi_report [--date YYYY-MM-DD] [--force] [--dry-run OUT_DIR]
+"""진입점. python -m dangubi_report [--date YYYY-MM-DD] [--force] [--wait-until HH:MM] [--dry-run OUT_DIR]
 
-- 기본 대상 날짜는 어제(KST)다. 매일 KST 09:00 K8s CronJob으로 실행한다.
+- 기본 대상 날짜는 어제(KST)다. K8s CronJob이 daily-pipeline(03:00) 직후 --wait-until과 함께 띄운다.
+- --wait-until을 주면 그 날짜 daily-pipeline이 끝날 때까지(성공·실패 상관없음) 1분마다 확인하며 기다린다.
+  그 시각(KST, 실행한 날)까지 안 끝나면 기다리지 않고 그때 상태로 보낸다.
 - 이미 보낸 날짜는 다시 보내지 않는다. --force를 주면 다시 보내고 기록을 덮어쓴다.
 - --dry-run은 Slack으로 보내지 않고 OUT_DIR에 메시지와 HTML을 쓴다. report 스키마에도 쓰지 않는다.
 
@@ -10,13 +12,15 @@
 import argparse
 import logging
 import sys
+import time
 from datetime import date, datetime, timezone
+from datetime import time as clock
 from pathlib import Path
 
 from . import html, store, text
 from .collect import collect
 from .config import Config
-from .dates import default_target
+from .dates import KST, default_target
 from .slack import Slack
 from .sources import postgres
 
@@ -28,7 +32,33 @@ def _args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--date", type=date.fromisoformat, help="대상 날짜(KST). 기본값: 어제")
     parser.add_argument("--force", action="store_true", help="이미 보낸 날짜도 다시 보낸다")
     parser.add_argument("--dry-run", metavar="OUT_DIR", type=Path, help="보내지 않고 파일로 쓴다")
+    parser.add_argument(
+        "--wait-until",
+        metavar="HH:MM",
+        type=clock.fromisoformat,
+        help="daily-pipeline이 끝날 때까지 기다린다. 이 시각(KST)까지 안 끝나면 그대로 보낸다",
+    )
     return parser.parse_args(argv)
+
+
+POLL_SECONDS = 60
+
+
+def wait_for_pipeline(conn, day: date, until: clock, now=lambda: datetime.now(timezone.utc), sleep=time.sleep) -> bool:
+    """그 날짜 daily-pipeline이 끝날 때까지 기다린다. 끝났으면 True, 시각이 지났거나 확인하지 못하면 False."""
+    deadline = datetime.combine(now().astimezone(KST).date(), until, KST)
+    while True:
+        try:
+            if postgres.pipeline_finished(conn, day):
+                log.info("%s daily-pipeline이 끝났습니다", day)
+                return True
+        except Exception:  # noqa: BLE001 - 확인하지 못하면 기다리지 않고 보낸다
+            log.exception("daily-pipeline 상태 확인 실패")
+            return False
+        if now() >= deadline:
+            log.warning("%s까지 daily-pipeline이 끝나지 않아 지금 상태로 보냅니다", until)
+            return False
+        sleep(POLL_SECONDS)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
         if conn is not None:
             conn.close()
         conn = None
+
+    if args.wait_until is not None and conn is not None:
+        wait_for_pipeline(conn, day, args.wait_until)
+        now = datetime.now(timezone.utc)  # 기다린 뒤의 값(디스크 사용률, 생성 시각)을 쓴다
 
     try:
         report = collect(cfg, conn, day, now)
