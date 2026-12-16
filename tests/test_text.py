@@ -147,7 +147,15 @@ def test_html_charts_come_from_data():
     assert "11분</span>" not in page
     # 처리량 흐름: Firehose → S3 0, S3 → DB -351(주황 점선)
     assert '<span class="diff mute">0</span>' in page
-    assert '<span class="seg warn"></span><span class="diff warn">-351</span>' in page
+    # S3 → DB -351은 적재 완료·파일 수 일치라 중복 제외(회색 점선)
+    assert '<span class="seg expected"></span><span class="diff expected">중복 제외 -351</span>' in page
+    # 적재 단계가 실패했으면 같은 차이도 실제 손실일 수 있어 주황
+    failed = report(pipeline=Pipeline(status="FAILED", steps=[Step("ingest", "FAILED")]))
+    assert '<span class="seg warn"></span><span class="diff warn">-351</span>' in html.render(failed)
+    # Swift 파일이 S3보다 적어도 주황
+    short_files = report()
+    short_files.throughput.swift_files -= 1
+    assert '<span class="diff warn">-351</span>' in html.render(short_files)
     # 큰 숫자와 단위, 전날 대비 방향 색(줄면 초록)
     assert "적재율" not in page
     assert '<span class="big">11<i>분</i></span>' in page

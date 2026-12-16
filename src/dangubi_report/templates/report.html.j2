@@ -28,7 +28,8 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .head{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin-bottom:18px}
 .head h2{margin:0;font-size:17px;font-weight:700}
 .head .sub{font-size:13px;color:var(--mute)}
-.note{margin:18px 0 0;font-size:13px;color:var(--mute);max-width:620px}
+/* 카드 아래 설명은 위 내용과 선으로 나눈다(배경은 카드와 같다) */
+.note{margin:20px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
 .err{margin:8px 0;padding:8px 12px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-size:13px}
 .ok-t{color:var(--ok)}.warn-t{color:var(--warn)}.bad-t{color:var(--bad)}.mute-t{color:var(--faint)}
 
@@ -62,6 +63,7 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .node .ring{position:absolute;left:0;top:23px;width:17px;height:17px;border-radius:50%;background:#fff;border:3px solid var(--ink);z-index:1}
 .node .seg{position:absolute;left:17px;right:0;top:30px;border-top:3px solid var(--ink)}
 .node .seg.warn{border-top-style:dashed;border-color:var(--warn)}
+.node .seg.expected{border-top-style:dashed;border-color:var(--faint)}
 .node .diff{position:absolute;left:17px;right:0;top:2px;text-align:center;font-size:13px;color:var(--faint)}
 .node .diff.warn{color:var(--warn);font-weight:700}
 .node .n{display:block;margin-top:18px;font-size:13px;color:var(--mute)}
@@ -71,6 +73,7 @@ td,.num,.kv b,svg text{font-variant-numeric:tabular-nums}
 .key li{display:flex;align-items:center;gap:5px}
 .key i{display:inline-block;width:18px;border-top:2px solid var(--ink)}
 .key i.warn{border-top-style:dashed;border-color:var(--warn)}
+.key i.expected{border-top-style:dashed;border-color:var(--faint)}
 
 /* CronJob | 차량·디스크 */
 .split{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
@@ -186,6 +189,7 @@ footer{font-size:12px;color:var(--faint)}
   .node .ring{top:2px}
   .node .seg{left:7px;right:auto;top:19px;bottom:0;border-top:0;border-left:3px solid var(--ink)}
   .node .seg.warn{border-left-style:dashed;border-color:var(--warn)}
+  .node .seg.expected{border-left-style:dashed;border-color:var(--faint)}
   .node .diff{position:static;display:inline-block;margin-left:8px;font-size:12px}
   .node .n{display:inline;margin:0}
   .stats .v{font-size:24px}
@@ -249,7 +253,7 @@ footer{font-size:12px;color:var(--faint)}
 <div class="card"><div class="sec">
   <div class="head">
     <div class="ttl"><h2>구간별 처리량</h2>
-      <ul class="key"><li><i></i>변동 없음</li><li><i class="warn"></i>감소</li></ul></div>
+      <ul class="key"><li><i></i>변동 없음</li><li><i class="warn"></i>감소</li><li><i class="expected"></i>중복 제외</li></ul></div>
   </div>
   <div class="lane-t">레코드 (microtrip + trip 요약)</div>
   {{ lane(record_flow) }}

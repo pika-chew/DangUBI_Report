@@ -51,8 +51,11 @@ def filename(report: Report) -> str:
     return f"dangubi-data-pipeline-report-{report.day.isoformat()}.html"
 
 
-def _flow(items: list[tuple[str, int | None]]) -> list[dict]:
-    """스텝 카드. 두 번째부터 이전 단계 대비 증감 배지를 단다(줄면 주황)."""
+def _flow(items: list[tuple[str, int | None]], expected_last: bool = False) -> list[dict]:
+    """스텝 카드. 두 번째부터 이전 단계 대비 증감 배지를 단다(줄면 주황).
+
+    expected_last면 마지막 단계의 감소는 예상된 차이(중복 제외)라 회색으로 둔다.
+    """
     out, prev = [], None
     for i, (name, value) in enumerate(items):
         badge = None
@@ -61,6 +64,8 @@ def _flow(items: list[tuple[str, int | None]]) -> list[dict]:
                 badge = ("mute", "-")
             elif value == prev:
                 badge = ("mute", "0")
+            elif value < prev and expected_last and i == len(items) - 1:
+                badge = ("expected", f"중복 제외 {value - prev:,}")
             elif value < prev:
                 badge = ("warn", f"{value - prev:,}")
             else:
@@ -270,6 +275,12 @@ def _pipeline_foot(report: Report) -> str:
 
 def render(report: Report) -> str:
     t, m, d, p = report.throughput, report.microtrip, report.disk, report.pipeline
+    # S3 → DB 감소가 중복 제외뿐인지: DB는 새로 저장한 행만 세므로, 그 날짜 파일을 모두(Swift = S3) 적재 단계가
+    # 끝까지(COMPLETED) 넣었다면 남는 차이는 이미 저장된 레코드를 건너뛴 것뿐이다. 아니면 실제 손실일 수 있다.
+    ingest = next((x for x in p.steps if x.name == "ingest"), None)
+    db_expected = (
+        ingest is not None and ingest.status == "COMPLETED" and t.s3_files is not None and t.swift_files == t.s3_files
+    )
     record_flow = _flow(
         [
             ("IoT 수신", t.iot_received),
@@ -277,7 +288,8 @@ def render(report: Report) -> str:
             ("Firehose 수신", t.firehose_incoming),
             ("Firehose → S3", t.firehose_to_s3),
             ("DB 저장 (중복 제외)", t.db_records),
-        ]
+        ],
+        expected_last=db_expected,
     )
     file_flow = _flow([("S3 파일", t.s3_files), ("SQS 메시지", t.sqs_sent), ("Swift 파일", t.swift_files)])
     step_names = [name for name, _ in STEP_GROUPS]
