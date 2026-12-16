@@ -10,7 +10,7 @@
 //
 // 배포 방식
 //   main 빌드는 이미지를 GHCR에 push한 뒤, GitOps 레포 kustomization.yaml의 images 항목을
-//   새 태그·digest로 바꿔 main에 push한다. 클러스터 반영은 Argo CD가 하고, 다음 CronJob 실행부터 새 이미지를 쓴다.
+//   새 태그·digest로 바꿔 main에 push한다. 클러스터 반영은 Argo CD가 하고, 다음 daily-pipeline 실행부터 새 이미지를 쓴다.
 //   GitOps 매니페스트(또는 그 안의 images 항목)가 아직 없으면 GitOps 갱신만 건너뛰고 UNSTABLE로 끝낸다
 //   (이미지는 push됨, Slack에 이미지 주소를 보낸다).
 //
@@ -60,7 +60,7 @@ pipeline {
         // ===== GitOps 갱신 (main에 직접 push) =====
         GITOPS_REPO_URL = 'https://github.com/pika-chew/DangUBI_GitOps.git'
         GITOPS_BRANCH   = 'main'
-        GITOPS_FILE     = 'manifests/workloads/report/kustomization.yaml'
+        GITOPS_FILE     = 'manifests/workloads/cronjob/kustomization.yaml'      // 리포트는 daily-pipeline Job 파드 안에서 돈다
         KUSTOMIZE_IMAGE = 'dangubi-report'                                 // 그 파일 images 항목의 name
         GITOPS_CRED_ID  = 'github-gitops-push'                           // Jenkins Credentials ID
 
