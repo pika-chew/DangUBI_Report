@@ -216,6 +216,8 @@ footer{font-size:12px;color:var(--faint)}
 {% macro change(c) %}<div class="chg">{% if c.pill %}<b class="{{ c.dir }}">{{ c.pill }}</b>{% endif %}{{ c.text }}</div>{% endmacro %}
 {% macro head(title, sub) %}<div class="head"><h2>{{ title }}</h2>{% if caller %}{{ caller() }}{% elif sub %}<span class="sub">{{ sub }}</span>{% endif %}</div>{% endmacro %}
 {% macro gap_cols() %}<colgroup><col class="id"><col class="tm"><col class="c"><col class="c"><col class="c"><col class="c"><col></colgroup>{% endmacro %}
+{# 행이 10개를 넘는 표는 접은 채로 시작한다 #}
+{% macro gap_fold(rows) %}<details{{ ' open' if rows | length <= 10 }}><summary>trip {{ rows | length }}건 표 보기</summary>{{ caller() }}</details>{% endmacro %}
 {% macro lane(items) %}
 <div class="lane" style="--n:{{ items | length - 1 }}">
 {% for x in items %}
@@ -402,11 +404,13 @@ footer{font-size:12px;color:var(--faint)}
   {% if m.checked is not none %}
   <p class="summary">검사 {{ num(m.checked) }}건 중 유실 <b>{{ m.gap_count }}건 ({{ pct(m.gap_pct) }})</b>{% if m.gap_count %}, 최대 공백 {{ '%.0f' % m.max_gap_s }}초{% endif %}, 판정 불가(UNVERIFIABLE) {{ num(m.unverifiable) }}건</p>
   {% if m.gap_trips %}
+  {% call gap_fold(m.gap_trips) %}
   <div class="tw"><table class="tbl gap">
     {{ gap_cols() }}
     <thead><tr><th>trip id</th><th>시간 ({{ day_short }} KST)</th><th class="r">tid</th><th class="r">공백 구간</th><th class="r">최대 공백</th><th>상태</th><th class="fill"></th></tr></thead>
     <tbody>{% for x in m.gap_trips %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="tm">{{ trip_span(x) }}</td><td class="r">{{ x.tid }}</td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '%.0f' % (x.max_gap_ms / 1000) }}초</td><td><span class="dot {{ badge(x.status) }}-t">{{ x.status }}</span></td><td class="fill"></td></tr>{% endfor %}</tbody>
   </table></div>
+  {% endcall %}
   {% endif %}
   {% endif %}
 
@@ -416,11 +420,13 @@ footer{font-size:12px;color:var(--faint)}
   <h3 class="sub-h">전날 유실 해결 여부 <span>· {{ prev_short }}에는 유실 trip이 없었다</span></h3>
   {% else %}
   <h3 class="sub-h">전날 유실 해결 여부 <span>· {{ prev_short }} 유실 {{ m.previous|length }}건 중 해결 {{ solved }}건, 미해결 {{ m.previous|length - solved }}건</span></h3>
+  {% call gap_fold(m.previous) %}
   <div class="tw"><table class="tbl gap">
     {{ gap_cols() }}
     <thead><tr><th>trip id</th><th>시간 ({{ prev_short }} KST)</th><th class="r">최초 공백 구간</th><th class="r">재검사 공백 구간</th><th>지금 상태</th><th>결과</th><th class="fill"></th></tr></thead>
     <tbody>{% for x in m.previous %}{% set result = '해결' if x.resolved else '미해결' %}<tr><td><b>{{ x.trip_id }}</b><small>{{ x.vehicle_id }}</small></td><td class="tm">{{ trip_span(x, true) }}</td><td class="r">{{ x.gap_count }}</td><td class="r">{{ '-' if x.now_gap_count is none else x.now_gap_count }}</td><td>{% if x.now_status %}<span class="dot {{ badge(x.now_status) }}-t">{{ x.now_status }}</span>{% else %}-{% endif %}</td><td><span class="{{ badge(result) }}-t">{{ result }}</span></td><td class="fill"></td></tr>{% endfor %}</tbody>
   </table></div>
+  {% endcall %}
   {% endif %}
   <div class="note"><p>trip id는 DB의 trip 번호, tid는 단말기가 매긴 운행 번호다.<br>trip보다 microtrip이 늦게 도착하면 유실로 잡혔다가 다음 날 재검사에서 해결된다(MISMATCHED → VERIFIED).</p></div>
 </div></div>

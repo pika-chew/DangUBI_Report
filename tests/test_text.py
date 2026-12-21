@@ -189,6 +189,15 @@ def test_html_charts_come_from_data():
     assert html.table_time(645) == "10m 45s" and html.table_time(3700) == "1h 1m 40s" and html.table_time(45) == "45s"
 
 
+def test_long_gap_tables_start_folded():
+    gaps = report().microtrip.gap_trips
+    page = html.render(report())
+    assert page.count("<details open><summary>trip 2건 표 보기</summary>") == 2
+    page = html.render(report(microtrip=Microtrip(checked=100, gap_trips=gaps * 6, previous=gaps * 5)))
+    assert "<details><summary>trip 12건 표 보기</summary>" in page
+    assert "<details open><summary>trip 10건 표 보기</summary>" in page
+
+
 def test_kpi_cards():
     run, loss, disk = html._kpis(report())
     assert (run["value"], run["unit"], run["change"]) == (
